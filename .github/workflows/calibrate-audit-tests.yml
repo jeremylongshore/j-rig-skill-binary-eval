@@ -1,0 +1,76 @@
+name: Calibrate the reviewed audit-tests prior
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-tests-calibration
+  cancel-in-progress: false
+
+jobs:
+  calibrate:
+    if: github.ref == 'refs/heads/main' && github.repository == 'jeremylongshore/j-rig-skill-binary-eval'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: jeremylongshore/claude-code-plugins-plus-skills
+          ref: a9dd5c02a3793412ed35525efd460b399554be13
+          path: .calibration-source
+          persist-credentials: false
+          sparse-checkout: plugins/productivity/intent-labs-pack/skills/audit-tests
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.23.1"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - name: Evaluate fixed reviewed inputs
+        env:
+          MINIMAX_API_KEY: ${{ secrets.MINIMAX_API_KEY }}
+          JRIG_MINIMAX_PLAN_ADMISSION: "1"
+          JRIG_MAX_OUTPUT_TOKENS: "16384"
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$MINIMAX_API_KEY"
+          unset LLM_MODEL LLM_BASE_URL
+          skill=.calibration-source/plugins/productivity/intent-labs-pack/skills/audit-tests
+          test "$(git -C "$skill" rev-parse HEAD)" = a9dd5c02a3793412ed35525efd460b399554be13
+          cd "$skill"
+          sha256sum --check "$GITHUB_WORKSPACE/ci/audit-tests-calibration/source.sha256"
+          cd "$GITHUB_WORKSPACE"
+          raw="$RUNNER_TEMP/private-calibration"
+          mkdir "$raw"
+          timeout 20m node packages/cli/dist/index.js eval "$skill" \
+            --provider minimax --models MiniMax-M3 --spec "$skill/eval-spec.yaml" \
+            --samples 5 --run-self-test --require-reviewed --execution-capability-profile text-only-v1 \
+            --emit-bundle "$raw/prior.statements.json" --db "$raw/run.db" --json \
+            >"$raw/result.json" 2>"$raw/evaluation.log"
+      - name: Check evidence and prepare the public files
+        run: python3 ci/audit-tests-calibration/collect.py
+      - name: Attest prior statement and numeric cost receipt
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: |
+            ${{ runner.temp }}/calibration/prior.statements.json
+            ${{ runner.temp }}/calibration/receipt.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: audit-tests-text-only-prior
+          path: |
+            ${{ runner.temp }}/calibration/prior.statements.json
+            ${{ runner.temp }}/calibration/receipt.json
+          if-no-files-found: error
+          retention-days: 90
