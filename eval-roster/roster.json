@@ -55,7 +55,7 @@
     {
       "key": "audit-tests",
       "path": "plugins/productivity/intent-labs-pack/skills/audit-tests",
-      "sourceRef": "ae2d27aa6b1b06bcb5480470103e933d0df7a3ff",
+      "sourceRef": "83885385e4adb6eeec568f8ff7e009112201210d",
       "regressionBaseline": {
         "provider": "minimax",
         "model": "MiniMax-M3",
