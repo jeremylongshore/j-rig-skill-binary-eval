@@ -74,13 +74,18 @@ For a model whose evaluation hit an infrastructure failure:
      "retryable": false,
      "affected": 2,
      "total": 2,
+     "failed_execution_positions": [1, 2],
      "message": "Insufficient Balance"
    }
    ```
 
    `phase` is the earliest phase that failed; an execution failure masks a
    judge failure. `affected`/`total` count test cases for `execution` and judged
-   criteria for `judge`.
+   criteria for `judge`. For execution, `failed_execution_positions` contains
+   the one-based positions of failed calls among the attempted functional
+   cases, in spec order. Older rows can omit it. Total execution outages
+   retain the reason “the skill was not exercised”. Partial outages report
+   “the evaluation is incomplete”.
 
 4. The SQLite `runs` row transitions to `failed` and `runs.error_message`
    stores the same JSON.

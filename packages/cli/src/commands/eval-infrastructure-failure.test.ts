@@ -147,7 +147,10 @@ describe("detectInfrastructureFailure", () => {
       retryable: true,
       message: "execution ended with status timed_out",
     });
-    expect(infrastructureFailureReason(failure!)).toContain("[exec-co network_timeout, retryable]");
+    expect(infrastructureFailureReason(failure!)).toBe(
+      "provider_failure/execution [exec-co network_timeout, retryable]: execution provider failed on 1 of 1 " +
+        "test case(s); the skill was not exercised: execution ended with status timed_out",
+    );
   });
 
   it("falls back to `unknown` for an untyped execution error on a completed status", () => {
