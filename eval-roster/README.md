@@ -168,3 +168,22 @@ A previous yes becoming no or unsure is a regression. A previous no becoming
 yes is an improvement. Promotion requires all current criteria to pass and
 an executed comparison with zero regressions. Without a matching baseline the
 CLI records regression coverage as not-run and caps the evidence at advisory.
+
+To enroll a skill in a capability-matched comparison, add
+`"executionCapabilityProfile": "text-only-v1"` and `executionCapabilityProfileSha256`
+(the 64 lowercase hexadecimal SHA-256 digits of the complete host prefix)
+inside its reviewed `regressionBaseline`. Keep `provider`, `model`, `specSha256` (the raw spec
+file digest), and `sha256` (the raw prior statement file digest) in that same
+object. Store one complete measured CLI rollout statement bundle in
+`eval-roster/baselines/<skill-key>.json`. Its skill name must match the roster
+key. Review its provenance and, for external evidence, independently verify its
+signature before pinning the file.
+
+For the enrolled provider/model pair the runner passes the profile and a private
+copy of the hash-checked bytes to the [profiled CLI comparison](../packages/cli/README.md).
+For a matched tuple, the summary records the expected profile ID, profile SHA-256,
+and baseline SHA-256 in `reviewedExecutionProfile`, including errors.
+The CLI checks the profile digest, ground-truth status, full spec, grader,
+provider/model and coverage. Generic model or endpoint overrides on a matched
+pair produce an error. A different provider/model pair receives neither input.
+A baseline without the profile field continues to use the legacy judgment array.

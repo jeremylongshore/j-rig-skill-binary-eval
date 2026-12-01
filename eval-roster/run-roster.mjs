@@ -30,11 +30,14 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, dirname, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -169,6 +172,14 @@ export function loadRoster(path) {
     ) {
       throw new Error("skill sourceRef must be a full commit SHA");
     }
+    if (
+      skill.executionCapabilityProfile !== undefined ||
+      skill.executionCapabilityProfileSha256 !== undefined
+    ) {
+      throw new Error(
+        "roster executionCapabilityProfile belongs inside a reviewed regressionBaseline",
+      );
+    }
     if (skill.regressionBaseline !== undefined) {
       const baseline = skill.regressionBaseline;
       if (
@@ -182,6 +193,20 @@ export function loadRoster(path) {
         )
       ) {
         throw new Error("invalid roster regression baseline pin");
+      }
+      if (
+        baseline.executionCapabilityProfile !== undefined ||
+        baseline.executionCapabilityProfileSha256 !== undefined
+      ) {
+        if (
+          baseline.executionCapabilityProfile !== "text-only-v1" ||
+          baseline.provider !== baseline.provider.trim().toLowerCase() ||
+          baseline.model !== baseline.model.trim() ||
+          baseline.model.includes(",") ||
+          typeof baseline.executionCapabilityProfileSha256 !== "string" ||
+          !/^[0-9a-f]{64}(?![\s\S])/.test(baseline.executionCapabilityProfileSha256)
+        )
+          throw new Error("invalid roster profiled regression baseline pin");
       }
     }
     if (
@@ -279,6 +304,61 @@ export function verifySourceCheckout(src, roster, skills, ref = roster.source.re
   return root;
 }
 
+/** Admission for an exact skill/provider/model comparison, before launching the CLI. */
+function reviewedBaseline(skillKey, baseline, profile, specSha256, env) {
+  if (!baseline) return {};
+  if (env.LLM_MODEL?.trim() || env.LLM_BASE_URL?.trim()) {
+    if (profile)
+      throw new Error(
+        "profiled roster baseline requires the reviewed provider and model configuration",
+      );
+    return {};
+  }
+  const path = join(repoRoot, "eval-roster", "baselines", skillKey + ".json");
+  if (profile && (realpathSync(path) !== path || !statSync(path).isFile()))
+    throw new Error(
+      "reviewed profiled baseline must be a regular file in the roster baseline directory",
+    );
+  const bytes = readFileSync(path);
+  if (
+    specSha256 !== baseline.specSha256 ||
+    createHash("sha256").update(bytes).digest("hex") !== baseline.sha256
+  )
+    throw new Error("reviewed regression baseline or evaluation spec digest mismatch");
+  if (!profile) return { args: ["--regression-baseline", path] };
+
+  // The CLI owns statement/schema, profile digest, grader and full coverage validation.
+  // The roster additionally binds the reviewed statement to its enrolled skill identity.
+  const prior = JSON.parse(bytes.toString("utf8"));
+  const metadata =
+    Array.isArray(prior) && prior.length === 1 ? prior[0]?.predicate?.metadata : null;
+  if (
+    metadata?.skill?.name !== skillKey ||
+    metadata?.execution_capability_profile?.id !== profile.id ||
+    metadata?.execution_capability_profile?.sha256 !== profile.sha256 ||
+    metadata?.provider !== baseline.provider ||
+    metadata?.model !== baseline.model
+  )
+    throw new Error(
+      "reviewed profiled statement differs from the enrolled skill, profile, provider or model",
+    );
+
+  // The subprocess opens a path. Give it the exact verified bytes, even if the
+  // original is replaced between hashing and the CLI's own baseline read.
+  const directory = mkdtempSync(join(tmpdir(), "jrig-roster-prior-"));
+  const snapshot = join(directory, "statement.json");
+  try {
+    writeFileSync(snapshot, bytes, { flag: "wx", mode: 0o600 });
+    return {
+      args: ["--execution-capability-profile", profile.id, "--regression-baseline", snapshot],
+      directory,
+    };
+  } catch (error) {
+    rmSync(directory, { recursive: true, force: true });
+    throw error;
+  }
+}
+
 function main() {
   let args;
   let roster;
@@ -345,25 +425,30 @@ function main() {
       errorReason: null,
       headroom: [],
     };
+    const configured = skill.regressionBaseline;
+    const matched =
+      configured && configured.provider === effectiveProvider && configured.model === models
+        ? configured
+        : undefined;
+    if (matched?.executionCapabilityProfile) {
+      row.reviewedExecutionProfile = {
+        id: matched.executionCapabilityProfile,
+        sha256: "sha256:" + matched.executionCapabilityProfileSha256,
+        baselineSha256: "sha256:" + matched.sha256,
+      };
+    }
+    let baseline;
     try {
       if (!existsSync(join(skillDir, "SKILL.md"))) throw new Error(`no SKILL.md at ${skillDir}`);
       if (!existsSync(specPath)) throw new Error(`no eval-spec.yaml at ${skillDir}`);
       row.specSha256 = sha256HexOfFile(specPath);
-      const baselineArgs = [];
-      const baseline = skill.regressionBaseline;
-      if (
-        baseline &&
-        effectiveProvider === baseline.provider &&
-        models === baseline.model &&
-        !executionEnv.LLM_MODEL?.trim() &&
-        !executionEnv.LLM_BASE_URL?.trim()
-      ) {
-        const path = join(repoRoot, "eval-roster", "baselines", skill.key + ".json");
-        if (row.specSha256 !== baseline.specSha256 || sha256HexOfFile(path) !== baseline.sha256) {
-          throw new Error("reviewed regression baseline or evaluation spec digest mismatch");
-        }
-        baselineArgs.push("--regression-baseline", path);
-      }
+      baseline = reviewedBaseline(
+        skill.key,
+        matched,
+        row.reviewedExecutionProfile,
+        row.specSha256,
+        executionEnv,
+      );
       console.log(`\n=== ${skill.key} (provider: ${provider}) ===`);
       const stdout = execFileSync(
         process.execPath,
@@ -378,7 +463,7 @@ function main() {
           "--samples",
           String(roster.samples),
           ...(models ? ["--models", models] : []),
-          ...baselineArgs,
+          ...(baseline.args ?? []),
           "--run-self-test",
           // Unreviewed `scaffold-spec --draft` output must never gate a nightly.
           "--require-reviewed",
@@ -421,6 +506,8 @@ function main() {
       }
       writeFileSync(join(args.out, `${skill.key}.error.log`), msg, "utf8");
       console.error(`--- ${skill.key}: ERROR — ${msg.slice(0, 300)}`);
+    } finally {
+      if (baseline?.directory) rmSync(baseline.directory, { recursive: true, force: true });
     }
     summary.push(row);
   }
