@@ -385,7 +385,9 @@ describe("OpenAICompatExecutionProvider", () => {
     expect(system.role).toBe("system");
     expect(system.content.endsWith(skill)).toBe(true);
     const prefix = system.content.slice(0, -skill.length);
-    expect(prefix).toContain("No tools");
+    expect(TEXT_ONLY_PROFILE.sha256).toBe(
+      "sha256:d3e6e3e8a9ca463c6108025dfe75f49ca240d899a3e8f17b4259f339b1ee205f",
+    );
     expect(TEXT_ONLY_PROFILE.sha256).toBe(
       "sha256:" + createHash("sha256").update(prefix).digest("hex"),
     );
