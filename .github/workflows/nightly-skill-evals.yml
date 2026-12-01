@@ -145,7 +145,8 @@ jobs:
           args=()
           if [[ -n "$INPUT_PROVIDER" ]]; then args+=(--provider "$INPUT_PROVIDER"); fi
           if [[ -n "$INPUT_MODELS" ]]; then args+=(--models "$INPUT_MODELS"); fi
-          node eval-roster/run-roster.mjs --src .roster-src --revisions-dir .roster-revisions --out build/roster "${args[@]}"
+          node eval-roster/run-roster.mjs --src .roster-src --revisions-dir .roster-revisions \
+            --out build/roster "${args[@]}"
 
       # Standalone install (NOT a workspace member): pins the kernel validators
       # to the exact version the dashboard verifies with, via the committed

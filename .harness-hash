@@ -4,7 +4,7 @@
 b29b6a73ba94989003d2d14fadf8d71f3d32bc6d4208e861772aa12dda3b096e  .github/workflows/doc-quality.yml
 2cc27a0dc2c9f0026f353b211239d42b54cba2a4f5b168ba068937e04d9a3abb  .github/workflows/lint.yml
 7dce2f8f3b96b169182d3f40e55343141e8fd3b615670993d671048deb917719  .github/workflows/minimax-review.yml
-88bfb34f7e61b6ea9b39c877bbfcea5d1576152657f4f028444f14f08761c4c8  .github/workflows/nightly-skill-evals.yml
+b8b32251f16b7db12515f9ed744edcd7a04a758cc994436621da2b2a68783cd5  .github/workflows/nightly-skill-evals.yml
 188fd449175187f867cd1beb1a8fbdd8619972a72fe098c088ee20c42320ce47  .github/workflows/publish-jrig-cli.yml
 dfda6c13deb33bf6fe701f675a738fb78ba055703a3b53bec271d4b5ef24da5e  .github/workflows/publish-pr-comment.yml
 a984a12393b6846b6b86197c99854a2b65dd76a87d1590c7da252dd474cb32f0  .github/workflows/publish-refiner.yml
