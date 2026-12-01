@@ -206,3 +206,50 @@ test("alternate tuple cannot claim a reviewed pass", (t) => {
   );
   assert.equal(emit({ models: "different" }).predicate.gate_decision, "advisory");
 });
+
+test("preserves the raw YAML pin while matching rich semantic spec digests against the attested prior", (t) => {
+  const { write, emit } = fixture(t);
+  const semantic = "sha256:" + "1".repeat(64);
+  const rawPin = "sha256:" + specSha256;
+  const richPrior = baseline.replaceAll(rawPin, semantic);
+  const baselineHash = hash(richPrior);
+  write("baselines/" + key + ".json", richPrior);
+  write(
+    "roster.json",
+    JSON.stringify({
+      ...roster,
+      skills: [{ key, path, regressionBaseline: { ...pin, sha256: baselineHash } }],
+    }),
+  );
+  write(
+    "roster-summary.json",
+    JSON.stringify([
+      {
+        ...row,
+        reviewedExecutionProfile: { ...reviewed, baselineSha256: "sha256:" + baselineHash },
+      },
+    ]),
+  );
+  const candidate = current.replaceAll(rawPin, semantic).replaceAll(pin.sha256, baselineHash);
+  write(key + ".statements.json", candidate);
+  const normalized = emit();
+  assert.equal(normalized.predicate.policy_hash, rawPin);
+  assert.equal(
+    normalized.predicate.input_hash,
+    "sha256:" +
+      hash(
+        JSON.stringify([
+          "jrig-nightly-profiled-input/v1",
+          skillsCommit,
+          key,
+          rawPin,
+          TEXT_ONLY_PROFILE.id,
+          TEXT_ONLY_PROFILE.sha256,
+          "sha256:" + baselineHash,
+          "sha256:" + hash(candidate),
+        ]),
+      ),
+  );
+  write(key + ".statements.json", candidate.replaceAll(semantic, rawPin));
+  assert.throws(() => emit(), /reviewed comparator/);
+});

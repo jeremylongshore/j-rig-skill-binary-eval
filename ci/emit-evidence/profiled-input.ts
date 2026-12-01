@@ -83,7 +83,8 @@ function checkedGrader(
     profile.sha256 !== TEXT_ONLY_PROFILE.sha256 ||
     meta.schema !== "j-rig/skill-promotion/v1" ||
     record(meta.skill).name !== row.key ||
-    predicate.policy_hash !== "sha256:" + pin.specSha256 ||
+    typeof predicate.policy_hash !== "string" ||
+    !/^sha256:[0-9a-f]{64}$/.test(predicate.policy_hash) ||
     record(meta.eval_spec).profile_sha256 !== predicate.policy_hash ||
     !Array.isArray(meta.criteria) ||
     !meta.criteria.length ||
@@ -178,6 +179,7 @@ export function checkedInput(
     if (
       !["pass", "fail", "advisory"].includes(String(prior.gate_decision)) ||
       checkedGrader(current, pin, row) !== grader ||
+      current.policy_hash !== prior.policy_hash ||
       currentCases.size !== priorCases.size ||
       [...priorCases].some((key) => !currentCases.has(key)) ||
       regression.enabled !== true ||

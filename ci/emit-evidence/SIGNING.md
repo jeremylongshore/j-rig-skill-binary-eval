@@ -30,7 +30,7 @@ Boundary controls cover rejection before public preflight, aggregate expansion b
 
 Check the signed manifest against its pinned workflow identity. Use the run's J-Rig commit to read the reviewed roster, host prefix in `packages/cli/src/execution/text-only-profile.ts`, and frozen baseline in `eval-roster/baselines/<key>.json`. The source commit for the *skill* is its roster `sourceRef` or the default `source.ref`. Obtain the exact `<key>.statements.json` bytes from that run's `roster-outputs` artifact (14-day retention). A retained copy with the same digest also works.
 
-For the reviewed provider/model tuple, compute the SHA-256 of the UTF-8 host prefix including its two trailing line feeds. Hash the raw bytes of the pinned skill eval-spec, baseline and rich statements separately. Prefix each lowercase digest with `sha256:`. Form this ordered JSON array and encode it with JavaScript `JSON.stringify`, UTF-8, no trailing newline.
+For the reviewed provider/model tuple, compute the SHA-256 of the UTF-8 host prefix including its two trailing line feeds. Hash the raw bytes of the pinned skill eval-spec, baseline and rich statements separately. The normalized policy hash uses raw YAML bytes. The rich CLI policy hash describes the parsed eval specification. Match that semantic digest across the current and frozen rich statements and their respective `metadata.eval_spec.profile_sha256` fields. Prefix each lowercase digest with `sha256:`. Form this ordered JSON array and encode it with JavaScript `JSON.stringify`, UTF-8, no trailing newline.
 
 ```text
 ["jrig-nightly-profiled-input/v1", skillsCommit, skillKey, specDigest, profileId, profileDigest, baselineDigest, richStatementDigest]
