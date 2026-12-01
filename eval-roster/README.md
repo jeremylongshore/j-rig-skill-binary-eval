@@ -155,14 +155,25 @@ For a skill with a separate `sourceRef`, put its clean checkout at
 The producer checks the repository identity, commit and tracked skill inputs
 and records the selected commit on each evidence row.
 
-The audit-tests regression baseline contains the five case judgments from
-[producer run 46584384876, attempt 1](https://github.com/jeremylongshore/j-rig-skill-binary-eval/actions/runs/46584384876).
-Its source is the MiniMax-M3 criterion_results array in audit-tests.result.json
-from roster-outputs artifact 15461937741 (archive SHA-256
-935ce059d2042faf38ccc8c5adc409603152bd549cadf61de141b0c642abd11e).
-The comparison uses the recorded provider, model, eval-spec digest and baseline
-digest. Other provider/model combinations require their own reviewed baseline
-before their results can establish regression coverage.
+The enrolled MiniMax-M3 audit-tests row uses the `text-only-v1` execution profile.
+Its prior is the original skill at `a9dd5c02a3793412ed35525efd460b399554be13` scored with that same host
+declaration, reviewed spec, provider/model and five judgments per criterion.
+The hosted calibration measured five passing criteria in 29 provider calls.
+The historical unprofiled signed trial scored 3/5. Comparing across those
+execution environments cannot establish a behavior change.
+[Fixed calibration run, attempt 1](https://github.com/jeremylongshore/j-rig-skill-binary-eval/actions/runs/46749666429)
+and [historical production run](https://github.com/jeremylongshore/j-rig-skill-binary-eval/actions/runs/46720301196).
+
+The byte-exact `eval-roster/baselines/audit-tests.json` is the attested
+`prior.statements.json` from artifact `15543025506`. Verify it from this checkout:
+
+```bash
+gh attestation verify eval-roster/baselines/audit-tests.json \
+  --repo jeremylongshore/j-rig-skill-binary-eval \
+  --signer-workflow jeremylongshore/j-rig-skill-binary-eval/.github/workflows/calibrate-audit-tests.yml \
+  --source-digest 04967faaa2e655e28f30952fa20b74feb33cfdad \
+  --deny-self-hosted-runners
+```
 
 A previous yes becoming no or unsure is a regression. A previous no becoming
 yes is an improvement. Promotion requires all current criteria to pass and

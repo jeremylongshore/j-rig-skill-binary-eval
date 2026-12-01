@@ -59,7 +59,9 @@
       "regressionBaseline": {
         "provider": "minimax",
         "model": "MiniMax-M3",
-        "sha256": "2c12a13e9049619b43c4a844743887a335d327568ae7652fb4a23fc300ac167f",
+        "executionCapabilityProfile": "text-only-v1",
+        "executionCapabilityProfileSha256": "d3e6e3e8a9ca463c6108025dfe75f49ca240d899a3e8f17b4259f339b1ee205f",
+        "sha256": "d7e663a7b8bdc39be72bcb74a985b8ec40aad6adc5cf9a2e94e9bbe29b4ce9a3",
         "specSha256": "903555ec7e0e7d80db9f18076b50b8b9184a2f0a2b438859d15c9f8757428220"
       }
     },

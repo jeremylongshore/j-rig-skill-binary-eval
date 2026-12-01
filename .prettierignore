@@ -20,3 +20,6 @@ packages/*/src/__fixtures__/**/*.golden.html
 .ci-crap-provider/
 
 .ci-skill-gates-provider/
+
+# This attested calibration statement is verified by its exact published bytes.
+eval-roster/baselines/audit-tests.json
