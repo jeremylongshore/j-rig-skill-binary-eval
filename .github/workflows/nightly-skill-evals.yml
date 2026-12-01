@@ -162,6 +162,9 @@ jobs:
         run: node --experimental-strip-types ci/emit-evidence/emit-evidence.ts --self-check
 
       - name: Emit gate-result/v1 EvidenceBundle(s) from the roster results
+        env:
+          INPUT_PROVIDER: ${{ inputs.provider || '' }}
+          INPUT_MODELS: ${{ inputs.models || '' }}
         run: >
           node --experimental-strip-types ci/emit-evidence/emit-evidence.ts
           --roster build/roster --out build/evidence --ref "${GITHUB_REF}"

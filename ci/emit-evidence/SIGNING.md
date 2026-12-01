@@ -25,3 +25,17 @@ Remaining delivery includes reviewed exact-head checks, producer/consumer immuta
 The consumer caps each complete serialized Sigstore row at 4 MiB and the raw container at 16 MiB. Before any builder request, the producer checks deterministic base64 plus minimum mandatory-envelope/container byte lower bounds for all rows and the aggregate. Passing this preflight cannot predict variable certificate, signature or proof overhead. Each actual returned row is serialized and checked; the aggregate budget is updated immediately, including commas and the final newline, before another signing request is allowed. The final artifact is checked again before atomic output. A late service-overhead rejection can follow a public write already made for that row; incomplete trial capture preserves available artifacts without declaring success.
 
 Boundary controls cover rejection before public preflight, aggregate expansion before the first builder call, exact row/container equality, oversized returned metadata, and cessation of additional signing after actual aggregate overflow. The large returned-metadata controls simulate response size; they do not claim those artificial key hints are enrolled consumer identities. The corrected size candidate passed all 17 native cases and the full workspace check (170 files, 2,629 passed and one existing skip). The final workspace chain took 526.186 seconds under a 4 CPU / 4 GiB cap with one Vitest worker. The initial final chain stopped on a documentation-only blank line after native tests passed; the resumed chain passed documentation lint, actionlint and all workspace gates without repeating unchanged native tests. Earlier failed and pre-size-fix receipts remain separate.
+
+## Verify an enrolled nightly row
+
+Check the signed manifest against its pinned workflow identity. Use the run's J-Rig commit to read the reviewed roster, host prefix in `packages/cli/src/execution/text-only-profile.ts`, and frozen baseline in `eval-roster/baselines/<key>.json`. The source commit for the *skill* is its roster `sourceRef` or the default `source.ref`. Obtain the exact `<key>.statements.json` bytes from that run's `roster-outputs` artifact (14-day retention). A retained copy with the same digest also works.
+
+For the reviewed provider/model tuple, compute the SHA-256 of the UTF-8 host prefix including its two trailing line feeds. Hash the raw bytes of the pinned skill eval-spec, baseline and rich statements separately. Prefix each lowercase digest with `sha256:`. Form this ordered JSON array and encode it with JavaScript `JSON.stringify`, UTF-8, no trailing newline.
+
+```text
+["jrig-nightly-profiled-input/v1", skillsCommit, skillKey, specDigest, profileId, profileDigest, baselineDigest, richStatementDigest]
+```
+
+The SHA-256 of those bytes must equal the in-toto subject's lowercase hex digest and, with the `sha256:` prefix, the predicate's `input_hash`. The rich file binds the complete ordered CLI statements, including criterion votes, selected grader, regression comparator and execution profile. Inspect those fields before accepting a claim. An infrastructure failure can bind the JSON value `null` in the last slot when there is no statement file. Its expected baseline pin identifies the attempted comparison. Only a completed comparison can qualify.
+
+For a legacy skill, hash the UTF-8 string `skillsCommit + ":" + skillKey + ":" + specDigest`. An explicitly selected alternate provider/model remains outside the reviewed profile and cannot qualify that comparison.
