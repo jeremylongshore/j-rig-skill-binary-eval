@@ -67,7 +67,7 @@ The default single-completion request continues to use the skill body as its sys
 
 The evaluation result and statement metadata include `execution_capability_profile`
 with its ID and the SHA-256 of the exact host prefix. The grader snapshot also binds
-the effective execution model and endpoint. Save a prior run's complete statement bundle,
+the effective execution model and the execution and judge endpoints. Save a prior run's complete statement bundle,
 then supply its original bytes to the paired run.
 
 ```bash

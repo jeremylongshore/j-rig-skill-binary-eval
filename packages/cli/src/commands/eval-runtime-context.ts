@@ -694,6 +694,7 @@ function resolveExecutionContext(opts: EvalOptions) {
       opts.functional === false ||
       claudeCodeSettings ||
       opts.mcpConfig !== undefined ||
+      opts.judgeProvider?.trim().toLowerCase() === "stub" ||
       preferred === "stub" ||
       preferred === "anthropic" ||
       !resolveOpenAICompatConfig(process.env, preferred)
@@ -928,9 +929,17 @@ export function startEvaluationModel(context: EvaluationInvocation, model: strin
       : {}),
   });
 
-  const executionMetadata = providers.profiledExecution
-    ? { ...context.executionMetadata, execution_target: providers.profiledExecution }
-    : context.executionMetadata;
+  if (providers.profiledExecution && !providers.judgeEndpoint)
+    throw new Error("text-only-v1 requires a native judge endpoint");
+  const executionMetadata =
+    providers.profiledExecution && providers.judgeEndpoint
+      ? {
+          ...context.executionMetadata,
+          execution_target: providers.profiledExecution,
+          judge_endpoint_sha256:
+            "sha256:" + createHash("sha256").update(providers.judgeEndpoint).digest("hex"),
+        }
+      : context.executionMetadata;
   const previous = context.regressionBaselineSnapshot;
   if (previous?.prior) {
     const scoringCriteria = context.selfTestCriterion

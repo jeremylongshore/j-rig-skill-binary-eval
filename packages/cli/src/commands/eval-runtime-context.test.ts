@@ -569,6 +569,7 @@ it("default-off startup does not create policy artifacts or metadata", async () 
 
 it.each([
   { executionCapabilityProfile: "unknown" },
+  { judgeProvider: "stub" },
   { functional: false },
   { mcpConfig: "unreadable.json" },
   { executionProvider: "claude-code" },
