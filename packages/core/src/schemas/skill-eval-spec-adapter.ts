@@ -2,15 +2,17 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { EvalSpecSchema } from "@intentsolutions/core/validators/v1/eval-spec";
 import type { EvalSpec } from "@intentsolutions/core/validators/v1/eval-spec";
+import type { TrajectoryAssertionClass } from "@intentsolutions/core";
+import { isTrajectoryCheck, type TrajectoryCheckName } from "../checks/trajectory-checks.js";
 import type { Criterion } from "./criterion.js";
 import { SkillEvalSpecSchema } from "./skill-eval-spec.js";
 import type { SkillEvalSpec } from "./skill-eval-spec.js";
 
 /** The kernel version this adapter emits and validates against. */
-export const SKILL_EVAL_SPEC_KERNEL_VERSION = "0.11.0" as const;
+export const SKILL_EVAL_SPEC_KERNEL_VERSION = "0.12.0" as const;
 
 /** Default mapping revision; change it whenever the projection semantics change. */
-export const SKILL_EVAL_SPEC_MAPPING_REVISION = "j-rig-skill-eval-to-eval-spec@1.0.0" as const;
+export const SKILL_EVAL_SPEC_MAPPING_REVISION = "j-rig-skill-eval-to-eval-spec@2.0.0" as const;
 
 const RuntimeLimitsInputSchema = z
   .object({
@@ -149,6 +151,14 @@ function criterionTarget(criterion: Criterion): Record<string, unknown> {
   };
 }
 
+const trajectoryClasses = {
+  tool_called: "tool-called",
+  tool_not_called: "tool-not-called",
+  order_before: "order-before",
+  file_exists: "file-exists",
+  file_matches_sha_in: "file-matches-sha-in",
+} satisfies Record<TrajectoryCheckName, TrajectoryAssertionClass>;
+
 function sourceCriteriaForTestCase(
   testCase: SkillEvalSpec["test_cases"][number],
   allIds: string[],
@@ -221,17 +231,24 @@ export function adaptSkillEvalSpec(
     }),
   );
 
+  // J-Rig scoring metadata travels beside typed targets, which the kernel validates strictly.
+  const trajectoryCriteria: Record<string, unknown>[] = [];
+  const assertions = source.criteria.map((criterion) => {
+    const check = criterion.deterministic_check;
+    if (criterion.method === "deterministic" && check && isTrajectoryCheck(check)) {
+      trajectoryCriteria.push(criterionTarget(criterion));
+      return { class: trajectoryClasses[check], target: criterion.deterministic_check_params };
+    }
+    return { class: "j-rig-criterion", target: criterionTarget(criterion), extension: true };
+  });
+
   const canonicalWithoutHash = {
     id: adapterOptions.id,
     version: adapterOptions.version,
     name: source.skill_name,
     description: source.description,
     matchers: [],
-    assertions: source.criteria.map((criterion) => ({
-      class: "j-rig-criterion",
-      target: criterionTarget(criterion),
-      extension: true,
-    })),
+    assertions,
     scoring: {
       // The canonical rule is deliberately a neutral projection. J-Rig's
       // criterion-level blocker and scoring semantics remain in the extension
@@ -245,6 +262,7 @@ export function adaptSkillEvalSpec(
           source_profile_hash: sourceProfileHash,
           source_profile_version: source.spec_version,
           models: source.models,
+          ...(trajectoryCriteria.length ? { trajectory_criteria: trajectoryCriteria } : {}),
           ...(source.samples === undefined ? {} : { samples: source.samples }),
           ...(source.judge_temperature === undefined
             ? {}
