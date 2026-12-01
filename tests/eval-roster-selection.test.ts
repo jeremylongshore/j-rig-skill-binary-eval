@@ -16,6 +16,8 @@ import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error — plain .mjs script with no type declarations
 import { loadRoster } from "../eval-roster/run-roster.mjs";
 
+// Fixture-specific digest. The CLI owns validation of the canonical text-only prefix.
+const reviewedProfile = { id: "text-only-v1", sha256: "sha256:" + "a".repeat(64) };
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
@@ -50,7 +52,9 @@ function fixture() {
     `const fs=require('node:fs');
 const args=process.argv.slice(2);const at=(name)=>args[args.indexOf(name)+1];
 fs.writeFileSync(at('--emit-bundle'),JSON.stringify([{predicate:{gate_decision:'pass'}}]));
-process.stdout.write(JSON.stringify({args}));`,
+if (process.env.REPLACE_ORIGINAL) fs.writeFileSync(process.env.REPLACE_ORIGINAL, "changed");
+const prior=args.includes('--regression-baseline') ? fs.readFileSync(at('--regression-baseline'),'utf8') : undefined;
+process.stdout.write(JSON.stringify({args,prior}));`,
   );
   const source = join(root, "source");
   const git = (...args: string[]) =>
@@ -89,6 +93,147 @@ function invoke(root: string, extra: string[] = [], extraEnv: Record<string, str
     { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH, ...extraEnv } },
   );
 }
+
+function profileFixture(metadataPatch: Record<string, unknown> = {}) {
+  const root = fixture();
+  const key = "default-brain";
+  const config = roster(key, sourceRef(root));
+  const file = join(root, "eval-roster/baselines", key + ".json");
+  mkdirSync(join(root, "eval-roster/baselines"));
+  // The CLI validates full statements. Its stand-in here captures the admitted input bytes.
+  const bytes =
+    JSON.stringify(
+      [
+        {
+          predicate: {
+            metadata: {
+              skill: { name: key },
+              provider: config.provider,
+              model: config.models,
+              execution_capability_profile: reviewedProfile,
+              ...metadataPatch,
+            },
+          },
+        },
+      ],
+      null,
+      2,
+    ) + "\n";
+  writeFileSync(file, bytes);
+  const pin = {
+    provider: config.provider,
+    model: config.models,
+    specSha256: createHash("sha256")
+      .update(readFileSync(join(root, "source/skills/brain/eval-spec.yaml")))
+      .digest("hex"),
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    executionCapabilityProfile: reviewedProfile.id,
+    executionCapabilityProfileSha256: reviewedProfile.sha256.slice("sha256:".length),
+  };
+  const rosterPath = join(root, "eval-roster/roster.json");
+  function save(patch: Record<string, unknown> = {}) {
+    Object.assign(config.skills[0]!, { regressionBaseline: { ...pin, ...patch } });
+    writeFileSync(rosterPath, JSON.stringify(config));
+  }
+  save();
+  return { root, file, bytes, pin, save, rosterPath };
+}
+
+describe("reviewed execution profile enrollment without provider execution", () => {
+  it("hands the child one verified snapshot and records the profile and baseline digests", () => {
+    const { root, file, bytes, pin } = profileFixture();
+    expect(invoke(root, [], { REPLACE_ORIGINAL: file }).status).toBe(0);
+    const { args, prior } = JSON.parse(
+      readFileSync(join(root, "output/default-brain.result.json"), "utf8"),
+    );
+    expect(args[args.indexOf("--execution-capability-profile") + 1]).toBe(reviewedProfile.id);
+    const snapshot = args[args.indexOf("--regression-baseline") + 1];
+    expect(snapshot).not.toBe(file);
+    expect(existsSync(snapshot)).toBe(false);
+    expect(readFileSync(file, "utf8")).toBe("changed");
+    expect(prior).toBe(bytes);
+    const [row] = JSON.parse(readFileSync(join(root, "output/roster-summary.json"), "utf8"));
+    expect(row.reviewedExecutionProfile).toEqual({
+      ...reviewedProfile,
+      baselineSha256: "sha256:" + pin.sha256,
+    });
+  });
+
+  it.each([
+    ["--provider", "other"],
+    ["--models", "other"],
+  ])("omits both inputs for another %s", (flag, value) => {
+    const { root } = profileFixture();
+    expect(invoke(root, [flag, value]).status).toBe(0);
+    const { args } = JSON.parse(
+      readFileSync(join(root, "output/default-brain.result.json"), "utf8"),
+    );
+    expect(args).not.toContain("--execution-capability-profile");
+    expect(args).not.toContain("--regression-baseline");
+    const [row] = JSON.parse(readFileSync(join(root, "output/roster-summary.json"), "utf8"));
+    expect(row).not.toHaveProperty("reviewedExecutionProfile");
+  });
+
+  it.each([
+    { provider: "other" },
+    { model: "other" },
+    { skill: { name: "other" } },
+    { execution_capability_profile: { id: "other", sha256: reviewedProfile.sha256 } },
+    { execution_capability_profile: { ...reviewedProfile, sha256: "sha256:" + "0".repeat(64) } },
+  ])("rejects misbound prior metadata %o and retains the expectation", (patch) => {
+    const { root, pin } = profileFixture(patch);
+    const run = invoke(root);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("differs from the enrolled skill");
+    const [row] = JSON.parse(readFileSync(join(root, "output/roster-summary.json"), "utf8"));
+    expect(row).toMatchObject({
+      status: "error",
+      reviewedExecutionProfile: { ...reviewedProfile, baselineSha256: "sha256:" + pin.sha256 },
+    });
+    expect(existsSync(join(root, "output/default-brain.result.json"))).toBe(false);
+  });
+
+  it.each(["LLM_MODEL", "LLM_BASE_URL"])(
+    "refuses a generic %s override on the enrolled tuple",
+    (key) => {
+      const { root } = profileFixture();
+      const run = invoke(root, [], { [key]: "override" });
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("requires the reviewed provider and model");
+    },
+  );
+
+  it("retains the expected profile on a reviewed spec or baseline digest mismatch", () => {
+    const { root, save } = profileFixture();
+    for (const field of ["sha256", "specSha256"]) {
+      save({ [field]: "0".repeat(64) });
+      const run = invoke(root);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("baseline or evaluation spec digest mismatch");
+      const [row] = JSON.parse(readFileSync(join(root, "output/roster-summary.json"), "utf8"));
+      expect(row).toMatchObject({ status: "error", reviewedExecutionProfile: reviewedProfile });
+    }
+  });
+
+  it("requires paired, recognized profile fields and a regular baseline file", () => {
+    const { root, file, save, rosterPath } = profileFixture();
+    for (const invalid of [
+      { executionCapabilityProfileSha256: undefined },
+      { executionCapabilityProfile: undefined },
+      { executionCapabilityProfile: "unknown" },
+      { provider: "MINIMAX" },
+      { model: "one,two" },
+      { executionCapabilityProfileSha256: "x" },
+    ]) {
+      save(invalid);
+      expect(() => loadRoster(rosterPath)).toThrow(/baseline pin/);
+    }
+    save();
+    rmSync(file);
+    symlinkSync(join(root, "source/skills/brain/SKILL.md"), file);
+    expect(invoke(root).stderr).toContain("must be a regular file");
+  });
+});
 
 describe("explicit roster selection without provider execution", () => {
   it("preserves the default roster and existing review/self-test options", () => {
