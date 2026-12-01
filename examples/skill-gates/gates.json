@@ -5,6 +5,8 @@
   "inputs": [
     "scripts/skill-gates-claude.py",
     "tests/skill-gates/test_claude.py",
+    "tests/skill-gates/test_outcomes.py",
+    "examples/skill-gates/outcomes.py",
     "examples/skill-gates/check.py"
   ],
   "must_read": [
