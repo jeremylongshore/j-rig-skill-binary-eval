@@ -13,10 +13,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { TEXT_ONLY_PROFILE } from "../packages/cli/src/execution/text-only-profile.js";
 // @ts-expect-error — plain .mjs script with no type declarations
 import { loadRoster } from "../eval-roster/run-roster.mjs";
 
+// Fixture-specific digest. The CLI owns validation of the canonical text-only prefix.
+const reviewedProfile = { id: "text-only-v1", sha256: "sha256:" + "a".repeat(64) };
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
@@ -109,7 +110,7 @@ function profileFixture(metadataPatch: Record<string, unknown> = {}) {
               skill: { name: key },
               provider: config.provider,
               model: config.models,
-              execution_capability_profile: TEXT_ONLY_PROFILE,
+              execution_capability_profile: reviewedProfile,
               ...metadataPatch,
             },
           },
@@ -126,8 +127,8 @@ function profileFixture(metadataPatch: Record<string, unknown> = {}) {
       .update(readFileSync(join(root, "source/skills/brain/eval-spec.yaml")))
       .digest("hex"),
     sha256: createHash("sha256").update(bytes).digest("hex"),
-    executionCapabilityProfile: TEXT_ONLY_PROFILE.id,
-    executionCapabilityProfileSha256: TEXT_ONLY_PROFILE.sha256.slice("sha256:".length),
+    executionCapabilityProfile: reviewedProfile.id,
+    executionCapabilityProfileSha256: reviewedProfile.sha256.slice("sha256:".length),
   };
   const rosterPath = join(root, "eval-roster/roster.json");
   function save(patch: Record<string, unknown> = {}) {
@@ -145,7 +146,7 @@ describe("reviewed execution profile enrollment without provider execution", () 
     const { args, prior } = JSON.parse(
       readFileSync(join(root, "output/default-brain.result.json"), "utf8"),
     );
-    expect(args[args.indexOf("--execution-capability-profile") + 1]).toBe(TEXT_ONLY_PROFILE.id);
+    expect(args[args.indexOf("--execution-capability-profile") + 1]).toBe(reviewedProfile.id);
     const snapshot = args[args.indexOf("--regression-baseline") + 1];
     expect(snapshot).not.toBe(file);
     expect(existsSync(snapshot)).toBe(false);
@@ -153,7 +154,7 @@ describe("reviewed execution profile enrollment without provider execution", () 
     expect(prior).toBe(bytes);
     const [row] = JSON.parse(readFileSync(join(root, "output/roster-summary.json"), "utf8"));
     expect(row.reviewedExecutionProfile).toEqual({
-      ...TEXT_ONLY_PROFILE,
+      ...reviewedProfile,
       baselineSha256: "sha256:" + pin.sha256,
     });
   });
@@ -177,8 +178,8 @@ describe("reviewed execution profile enrollment without provider execution", () 
     { provider: "other" },
     { model: "other" },
     { skill: { name: "other" } },
-    { execution_capability_profile: { id: "other", sha256: TEXT_ONLY_PROFILE.sha256 } },
-    { execution_capability_profile: { ...TEXT_ONLY_PROFILE, sha256: "sha256:" + "0".repeat(64) } },
+    { execution_capability_profile: { id: "other", sha256: reviewedProfile.sha256 } },
+    { execution_capability_profile: { ...reviewedProfile, sha256: "sha256:" + "0".repeat(64) } },
   ])("rejects misbound prior metadata %o and retains the expectation", (patch) => {
     const { root, pin } = profileFixture(patch);
     const run = invoke(root);
@@ -187,7 +188,7 @@ describe("reviewed execution profile enrollment without provider execution", () 
     const [row] = JSON.parse(readFileSync(join(root, "output/roster-summary.json"), "utf8"));
     expect(row).toMatchObject({
       status: "error",
-      reviewedExecutionProfile: { ...TEXT_ONLY_PROFILE, baselineSha256: "sha256:" + pin.sha256 },
+      reviewedExecutionProfile: { ...reviewedProfile, baselineSha256: "sha256:" + pin.sha256 },
     });
     expect(existsSync(join(root, "output/default-brain.result.json"))).toBe(false);
   });
@@ -210,7 +211,7 @@ describe("reviewed execution profile enrollment without provider execution", () 
       expect(run.status).toBe(1);
       expect(run.stderr).toContain("baseline or evaluation spec digest mismatch");
       const [row] = JSON.parse(readFileSync(join(root, "output/roster-summary.json"), "utf8"));
-      expect(row).toMatchObject({ status: "error", reviewedExecutionProfile: TEXT_ONLY_PROFILE });
+      expect(row).toMatchObject({ status: "error", reviewedExecutionProfile: reviewedProfile });
     }
   });
 
