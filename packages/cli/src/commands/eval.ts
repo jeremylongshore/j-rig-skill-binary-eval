@@ -104,6 +104,10 @@ export function registerEvalCommand(program: Command): void {
         "a scoped env (no inherited API keys) and a timeout.",
     )
     .option(
+      "--execution-capability-profile <id>",
+      "Declare text-only-v1 host capabilities on OpenAI-compatible functional executions. Profiled regression baselines must match that declaration.",
+    )
+    .option(
       "--execution-provider <name>",
       "Run the EXECUTION leg on a different backend than --provider. `claude-code` runs each " +
         "test case in real Claude Code (`claude -p --output-format stream-json`) in a fresh temp " +

@@ -42,6 +42,7 @@ import { executeWithTools, modelToolCall } from "./tool-execution.js";
  * See `resolveOpenAICompatConfig` for the precedence + defaults table.
  */
 
+import { TEXT_ONLY_PREFIX, TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
 import { ProviderError } from "@j-rig/core";
 import type {
   TriggerProvider,
@@ -723,8 +724,17 @@ export class OpenAICompatExecutionProvider implements ExecutionProvider {
   readonly #model: string;
 
   readonly #reasoningEffort?: ReasoningEffort;
+  readonly #capabilityProfile?: typeof TEXT_ONLY_PROFILE.id;
 
-  constructor(model: string, provider: Provider, reasoningEffort?: ReasoningEffort) {
+  constructor(
+    model: string,
+    provider: Provider,
+    reasoningEffort?: ReasoningEffort,
+    capabilityProfile?: typeof TEXT_ONLY_PROFILE.id,
+  ) {
+    if (capabilityProfile !== undefined && capabilityProfile !== TEXT_ONLY_PROFILE.id)
+      throw new Error("Unknown execution capability profile");
+    this.#capabilityProfile = capabilityProfile;
     this.#reasoningEffort = reasoningEffort;
     this.#model = model;
     this.#provider = provider;
@@ -737,6 +747,9 @@ export class OpenAICompatExecutionProvider implements ExecutionProvider {
   ): Promise<ExecutionOutput & { meta: ExecutionMeta }> {
     const started = new Date();
     const model = options?.model ?? this.#model;
+    if (this.#capabilityProfile && context.tool_runtime) {
+      throw new Error("text-only-v1 cannot execute with a tool runtime");
+    }
     if (context.tool_runtime) {
       const result = await executeWithTools(
         this.#provider,
@@ -789,7 +802,12 @@ export class OpenAICompatExecutionProvider implements ExecutionProvider {
       const result = await this.#provider.complete({
         model,
         messages: [
-          { role: "system", content: context.skill_body },
+          {
+            role: "system",
+            content: this.#capabilityProfile
+              ? TEXT_ONLY_PREFIX + context.skill_body
+              : context.skill_body,
+          },
           { role: "user", content: prompt },
         ],
         // Honor the eval's execution-temperature pin (reproducible outputs);

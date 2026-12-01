@@ -13,11 +13,13 @@ import {
   type EvalCorrelation,
   type HeadroomAssessment,
 } from "@j-rig/core";
+import type { TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
 import type { SkillEvalSpec } from "../lib/loaders.js";
 import { buildGraderSnapshot } from "./eval-grader-snapshot.js";
 
 type GovernanceInput = Parameters<typeof buildGraderSnapshot>[0] & {
-  opts: { regressionBaseline?: string; json?: boolean };
+  opts: { json?: boolean };
+  regressionBaselineSnapshot?: ReturnType<typeof loadRegressionBaselineSnapshot>;
   spec: SkillEvalSpec;
   allJudgments: JudgmentResult[];
   isObsolete: boolean;
@@ -65,9 +67,9 @@ export function evaluateModelGovernance(input: GovernanceInput) {
   let regressions: Regression[] = [];
   let ranRegression = false;
   let regressionBaselineSha256: string | null = null;
-  if (opts.regressionBaseline) {
+  if (input.regressionBaselineSnapshot) {
     ranRegression = true;
-    const baseline = loadRegressionBaselineSnapshot(opts.regressionBaseline);
+    const baseline = input.regressionBaselineSnapshot;
     regressionBaselineSha256 = baseline.sha256;
     regressions = detectRegressions(baseline.judgments, allJudgments, scoringCriteria);
     if (!opts.json) {
@@ -167,7 +169,10 @@ export function loadRegressionBaseline(path: string): JudgmentResult[] {
 }
 
 /** Bind the comparison and evidence digest to one exact filesystem snapshot. */
-function loadRegressionBaselineSnapshot(path: string): {
+export function loadRegressionBaselineSnapshot(
+  path: string,
+  profile?: typeof TEXT_ONLY_PROFILE,
+): {
   judgments: JudgmentResult[];
   sha256: string;
 } {
@@ -180,6 +185,22 @@ function loadRegressionBaselineSnapshot(path: string): {
     throw new Error(
       `--regression-baseline: could not read/parse "${path}": ${e instanceof Error ? e.message : String(e)}`,
     );
+  }
+  if (profile) {
+    const envelope = raw as {
+      execution_capability_profile?: { id?: unknown; sha256?: unknown };
+      judgments?: unknown;
+    } | null;
+    const identity = envelope?.execution_capability_profile;
+    if (identity?.id !== profile.id || identity.sha256 !== profile.sha256) {
+      throw new Error(
+        "--regression-baseline requires the matching execution capability profile ID and digest",
+      );
+    }
+    raw = envelope?.judgments;
+    if (!Array.isArray(raw) || raw.length === 0) {
+      throw new Error("--regression-baseline requires nonempty profiled judgments");
+    }
   }
   if (!Array.isArray(raw)) {
     throw new Error(

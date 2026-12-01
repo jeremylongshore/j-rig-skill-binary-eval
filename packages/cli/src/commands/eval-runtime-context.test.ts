@@ -1,3 +1,4 @@
+import { TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
 import { RequestPacer, requestPacingPolicy } from "../providers/request-pacing.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Command } from "commander";
@@ -563,4 +564,110 @@ it("default-off startup does not create policy artifacts or metadata", async () 
   ).toEqual({ count: 0 });
   expect(readdirSync(root).filter((name) => name.includes(".pacing-"))).toEqual([]);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([
+  { executionCapabilityProfile: "unknown" },
+  { functional: false },
+  { mcpConfig: "unreadable.json" },
+  { executionProvider: "claude-code" },
+  { provider: "stub" },
+  { provider: "anthropic" },
+])("declines incompatible host capability selection before model I/O: %j", async (extra) => {
+  nativeEndpoint();
+  await expect(
+    prepareEvaluationInvocation(
+      skill,
+      options(directory(), {
+        executionCapabilityProfile: TEXT_ONLY_PROFILE.id,
+        ...extra,
+      }),
+      new Command(),
+    ),
+  ).rejects.toThrow(/text-only-v1/);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("admits only a matching capability identity before reading profiled regression judgments", async () => {
+  nativeEndpoint();
+  const root = directory();
+  const path = join(root, "baseline.json");
+  const judgments = [{ criterion_id: "x", verdict: "yes" }];
+  const prepare = () =>
+    prepareEvaluationInvocation(
+      skill,
+      options(root, {
+        provider: "openai",
+        executionCapabilityProfile: TEXT_ONLY_PROFILE.id,
+        regressionBaseline: path,
+      }),
+      new Command(),
+    );
+  for (const stale of [
+    judgments,
+    { execution_capability_profile: { ...TEXT_ONLY_PROFILE, sha256: "wrong" }, judgments },
+    { execution_capability_profile: { ...TEXT_ONLY_PROFILE, id: "wrong" }, judgments },
+  ]) {
+    writeFileSync(path, JSON.stringify(stale));
+    await expect(prepare()).rejects.toThrow(/matching execution capability/);
+  }
+  writeFileSync(
+    path,
+    JSON.stringify({ execution_capability_profile: TEXT_ONLY_PROFILE, judgments: [] }),
+  );
+  await expect(prepare()).rejects.toThrow(/nonempty/);
+  const valid = JSON.stringify({ execution_capability_profile: TEXT_ONLY_PROFILE, judgments });
+  writeFileSync(path, valid);
+  await expect(
+    prepareEvaluationInvocation(
+      skill,
+      options(root, {
+        provider: "openai",
+        regressionBaseline: path,
+      }),
+      new Command(),
+    ),
+  ).rejects.toThrow(/must be a JSON array/);
+  const context = await prepare();
+  expect(context.executionMetadata.execution_capability_profile).toEqual(TEXT_ONLY_PROFILE);
+  expect(context.regressionBaselineSnapshot?.sha256).toBe(
+    "sha256:" + createHash("sha256").update(valid).digest("hex"),
+  );
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("applies the declared capability to both skill and naked execution on the selected provider", async () => {
+  nativeEndpoint();
+  const messages: { role: string; content: string }[][] = [];
+  const proposal = '<tool_call name="Read"/>';
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_url: unknown, init: RequestInit) => {
+      const request = JSON.parse(String(init.body));
+      expect(request.tools).toBeUndefined();
+      messages.push(request.messages);
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: proposal }, finish_reason: "stop" }] }),
+      );
+    }),
+  );
+  const invocation = await prepareEvaluationInvocation(
+    skill,
+    options(directory(), {
+      provider: "openai",
+      executionCapabilityProfile: TEXT_ONLY_PROFILE.id,
+    }),
+    new Command(),
+  );
+  const execution = startEvaluationModel(invocation, "fixture-model").providers.execution;
+  for (const body of ["skill text", ""]) {
+    const output = await execution.execute("same prompt", { skill_body: body });
+    expect(output).toMatchObject({ text: proposal, tool_calls: 0, artifacts: [] });
+  }
+  const prefix = messages[1]![0]!.content;
+  expect(messages[0]![0]!.content).toBe(prefix + "skill text");
+  expect(invocation.executionMetadata.execution_capability_profile).toEqual({
+    id: "text-only-v1",
+    sha256: "sha256:" + createHash("sha256").update(prefix).digest("hex"),
+  });
 });

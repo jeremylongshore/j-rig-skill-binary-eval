@@ -295,6 +295,7 @@ export async function evaluateSingleModel(
     const { ranRegression, scoreCard, decision, report, promotionEvidence } =
       evaluateModelGovernance({
         opts,
+        regressionBaselineSnapshot: context.regressionBaselineSnapshot,
         allJudgments,
         scoringCriteria,
         spec,

@@ -1,3 +1,5 @@
+import { TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
+import { loadRegressionBaselineSnapshot } from "./eval-governance-phase.js";
 import { retainRequestPacing } from "./eval-pacing-evidence.js";
 import { RequestPacer, requestPacingPolicy } from "../providers/request-pacing.js";
 import { evaluateDeclaredSelfTest } from "./eval-self-test.js";
@@ -88,6 +90,7 @@ export interface EvalOptions {
   traceBoundary?: boolean;
   mcpConfig?: string;
   executionReasoningEffort?: string;
+  executionCapabilityProfile?: string;
   runSelfTest?: boolean;
   requireReviewed?: boolean;
   samples?: string;
@@ -212,6 +215,7 @@ interface ProviderExtras {
   pacing?: RequestPacer;
   costSession?: GovernedCostSession;
   executionReasoningEffort?: ReasoningEffort;
+  capabilityProfile?: typeof TEXT_ONLY_PROFILE.id;
   meter?: EvalCostMeter;
   /** Pre-call spend/latency guard; wraps outside the meter (providers/budget.ts). */
   budget?: RunBudget;
@@ -454,6 +458,7 @@ function selectProviders(
             effectiveModel,
             provider,
             extras?.executionReasoningEffort,
+            extras?.capabilityProfile,
           ),
           judge: new OpenAICompatJudgeProvider(effectiveModel, provider),
           real: true,
@@ -465,6 +470,9 @@ function selectProviders(
       }
     }
 
+    if (extras?.capabilityProfile) {
+      throw new Error("text-only-v1 requires a real OpenAI-compatible execution provider");
+    }
     if (extras?.executionReasoningEffort !== undefined) {
       throw new Error(
         "--execution-reasoning-effort requires a real OpenAI-compatible execution provider",
@@ -673,6 +681,32 @@ export async function prepareEvaluationInvocation(
     };
   }
   if (pacingPolicy) executionMetadata = { ...executionMetadata, request_pacing: pacingPolicy };
+  const capabilityProfile = opts.executionCapabilityProfile;
+  if (capabilityProfile !== undefined) {
+    if (capabilityProfile !== TEXT_ONLY_PROFILE.id) {
+      throw new Error("--execution-capability-profile must be text-only-v1");
+    }
+    const preferred = opts.provider?.trim().toLowerCase();
+    if (
+      opts.functional === false ||
+      claudeCodeSettings ||
+      opts.mcpConfig !== undefined ||
+      preferred === "stub" ||
+      preferred === "anthropic" ||
+      !resolveOpenAICompatConfig(process.env, preferred)
+    ) {
+      throw new Error(
+        "text-only-v1 requires real OpenAI-compatible functional execution without a tool runtime",
+      );
+    }
+    executionMetadata = { ...executionMetadata, execution_capability_profile: TEXT_ONLY_PROFILE };
+  }
+  const regressionBaselineSnapshot = opts.regressionBaseline
+    ? loadRegressionBaselineSnapshot(
+        opts.regressionBaseline,
+        capabilityProfile ? TEXT_ONLY_PROFILE : undefined,
+      )
+    : undefined;
   const hasRealKey = hasAnyRealKey(opts.provider);
   if (pacingPolicy && ((!hasRealKey && !opts.judgeProvider) || opts.judgeProvider === "stub"))
     throw new Error("--judge-requests-per-minute requires a native judge endpoint");
@@ -780,6 +814,8 @@ export async function prepareEvaluationInvocation(
     pacing: pacingPolicy ? new RequestPacer(pacingPolicy) : undefined,
     executionParameters,
     executionMetadata,
+    capabilityProfile: capabilityProfile === undefined ? undefined : TEXT_ONLY_PROFILE.id,
+    regressionBaselineSnapshot,
     claudeCodeSettings,
     toolConfig,
     absDir,
@@ -845,6 +881,7 @@ export function startEvaluationModel(context: EvaluationInvocation, model: strin
     costSession,
     ...(runBudget.active ? { budget: runBudget } : {}),
     executionReasoningEffort: executionParameters?.reasoning_effort,
+    capabilityProfile: context.capabilityProfile,
     judgeProvider: opts.judgeProvider,
     judgeModel: opts.judgeModel,
     ...(claudeCodeSettings

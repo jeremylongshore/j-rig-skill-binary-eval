@@ -1,3 +1,4 @@
+import { TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
 import { createHash } from "node:crypto";
 import { expect, it } from "vitest";
 import { EvidenceStatementSchema } from "@j-rig/core";
@@ -82,4 +83,15 @@ it.each([
 ])("propagates invalid identity/digest/time refusal: %j", (invalid) => {
   const input = { ...JSON.parse(fixtures[0]!.input), ...invalid } as EvaluationStatementInput;
   expect(() => buildEvaluationStatement(input)).toThrow();
+});
+
+it("includes the explicit host profile in the signable statement", () => {
+  const input = JSON.parse(fixtures[0]!.input) as EvaluationStatementInput;
+  const statement = buildEvaluationStatement({
+    ...input,
+    executionMetadata: { execution_capability_profile: TEXT_ONLY_PROFILE },
+  });
+  expect(statement.predicate).toMatchObject({
+    metadata: { execution_capability_profile: TEXT_ONLY_PROFILE },
+  });
 });

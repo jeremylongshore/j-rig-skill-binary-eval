@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { createHash } from "node:crypto";
+import { TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
 import { isProviderError } from "@j-rig/core";
 import type { Provider } from "@j-rig/core";
 import {
@@ -368,6 +370,39 @@ describe("OpenAICompatTriggerProvider", () => {
 });
 
 describe("OpenAICompatExecutionProvider", () => {
+  it("sends the exact profiled prefix and treats tool proposals as inert text", async () => {
+    const proposal = '<tool_call><invoke name="Read">README.md</invoke></tool_call>';
+    const { transport, lastRequest } = fakeTransport(textResponse(proposal));
+    const provider = new RealOpenAICompatProvider({ apiKey: KEY, baseUrl: BASE, transport });
+    const exec = new OpenAICompatExecutionProvider("m", provider, undefined, TEXT_ONLY_PROFILE.id);
+    const skill = "Distinct fixture skill";
+    const result = await exec.execute("Inspect the workspace", { skill_body: skill });
+    const body = lastRequest()!.body as { messages: { role: string; content: string }[] };
+    expect(body).not.toHaveProperty("tools");
+    expect(body.messages).toHaveLength(2);
+    expect(body.messages[1]).toEqual({ role: "user", content: "Inspect the workspace" });
+    const system = body.messages[0]!;
+    expect(system.role).toBe("system");
+    expect(system.content.endsWith(skill)).toBe(true);
+    const prefix = system.content.slice(0, -skill.length);
+    expect(prefix).toContain("No tools");
+    expect(TEXT_ONLY_PROFILE.sha256).toBe(
+      "sha256:" + createHash("sha256").update(prefix).digest("hex"),
+    );
+    expect(result).toMatchObject({ text: proposal, artifacts: [], tool_calls: 0 });
+    expect(result).not.toHaveProperty("trajectory");
+
+    const tool_runtime = {
+      open: async () => {
+        throw new Error("unexpected tool session");
+      },
+      limits: { maxTurns: 1, maxCalls: 1, maxResultBytes: 8, maxTotalBytes: 8, timeoutMs: 1000 },
+    };
+    await expect(exec.execute("test", { skill_body: skill, tool_runtime })).rejects.toThrow(
+      "cannot execute with a tool runtime",
+    );
+  });
+
   it("runs the skill body as the system prompt and captures real output", async () => {
     const { transport, lastRequest } = fakeTransport(textResponse("feat: rename file"));
     const provider: Provider = new RealOpenAICompatProvider({
@@ -387,7 +422,7 @@ describe("OpenAICompatExecutionProvider", () => {
     const msgs = (lastRequest()!.body as Record<string, unknown>).messages as Array<
       Record<string, unknown>
     >;
-    expect(msgs[0]!.content).toContain("Commit Writer");
+    expect(msgs[0]!.content).toBe("# Commit Writer\nProduce conventional commits.");
   });
 
   it("throws on empty content truncated at max_tokens (finish_reason=length) instead of feeding the judge nothing", async () => {

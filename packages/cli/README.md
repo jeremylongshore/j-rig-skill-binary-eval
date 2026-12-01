@@ -57,6 +57,34 @@ j-rig refine                         # eval-guided SKILL.md improvement loop
 `j-rig eval <skill-dir>` expects an `eval-spec.yaml` (or `--spec <path>`) and
 writes evidence to a local SQLite DB (`--db <path>`, default `j-rig.db`).
 
+### Declare a text-only execution host
+
+Use `j-rig eval ./skill --provider openai --execution-capability-profile text-only-v1`
+to tell the execution model that it has one text response and no tools or workspace.
+The skill and naked baseline receive the same host declaration. Trigger and judge prompts
+stay independent. A proposed tool call in the answer remains text and records zero calls.
+The default single-completion request continues to use the skill body as its system prompt.
+
+The evaluation result and statement metadata include `execution_capability_profile`
+with its ID and the SHA-256 of the exact host prefix. The grader snapshot also binds
+this identity. Compare a profiled run with prior judgments measured under the same
+profile, provider, model, and evaluation spec. Supply the measured prior metadata
+together with the prior judgments to `--regression-baseline`:
+
+```json
+{
+  "execution_capability_profile": {
+    "id": "text-only-v1",
+    "sha256": "sha256:<digest from the measured prior result>"
+  },
+  "judgments": [{ "criterion_id": "example", "verdict": "yes" }]
+}
+```
+
+Legacy arrays remain valid for the default execution context. A text-only profile
+rejects legacy arrays and mismatched profile IDs or digests before starting the model.
+MCP and Claude Code execution supply their own tool capabilities.
+
 ### Execute MCP tools during skill evaluation
 
 Pass `--mcp-config ./eval-mcp.json` to let the execution model call explicitly
