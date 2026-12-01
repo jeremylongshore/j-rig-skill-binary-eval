@@ -41,6 +41,8 @@ export interface EvalInfrastructureFailure {
   affected: number;
   /** Units attempted in that phase. */
   total: number;
+  /** One-based positions in the ordered functional cases attempted in this pass. */
+  failed_execution_positions?: number[];
   /** Redacted provider message (credential boundary, 000-docs/021). */
   message: string;
 }
@@ -76,9 +78,11 @@ export function detectInfrastructureFailure(
       message: redactProviderError(first.reasoning),
     };
   }
-  const failedOutcomes = input.outcomes.filter(isFailedExecution);
-  if (failedOutcomes.length > 0) {
-    const first = failedOutcomes[0]!;
+  const failedPositions = input.outcomes.flatMap((outcome, index) =>
+    isFailedExecution(outcome) ? [index + 1] : [],
+  );
+  if (failedPositions.length > 0) {
+    const first = input.outcomes[failedPositions[0]! - 1]!;
     const typed = first.provider_failure;
     const timedOut = first.status === "timed_out" || first.meta.timed_out;
     return {
@@ -87,7 +91,8 @@ export function detectInfrastructureFailure(
       provider: typed?.providerName ?? input.executionProvider,
       category: typed?.category ?? (timedOut ? "network_timeout" : "unknown"),
       retryable: typed?.retryable ?? timedOut,
-      affected: failedOutcomes.length,
+      affected: failedPositions.length,
+      failed_execution_positions: failedPositions,
       total: input.outcomes.length,
       message: redactProviderError(
         first.output.error ?? `execution ended with status ${first.status}`,
@@ -124,7 +129,7 @@ export function infrastructureFailureReason(failure: EvalInfrastructureFailure):
         ? failure.affected === failure.total
           ? `judge provider failed on every judged criterion (${failure.affected}/${failure.total}); nothing was evaluated`
           : `judge provider failed on ${failure.affected} of ${failure.total} judged criteria; the evaluation is incomplete`
-        : `execution provider failed on ${failure.affected} of ${failure.total} test case(s); the skill was not exercised`;
+        : `execution provider failed on ${failure.affected} of ${failure.total} test case(s); the evaluation is incomplete`;
   return `provider_failure/${failure.phase} [${failure.provider} ${failure.category}${
     failure.retryable ? ", retryable" : ""
   }]: ${scope}: ${failure.message}`;

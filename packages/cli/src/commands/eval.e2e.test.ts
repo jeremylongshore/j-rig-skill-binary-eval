@@ -325,7 +325,11 @@ describe(
           type: "provider_failure",
           phase: "execution",
           affected: 1,
+          failed_execution_positions: [2],
         });
+        expect(JSON.parse(r.stdout).sonnet.evaluation_error).toEqual(
+          predicate.metadata.error_detail,
+        );
 
         // The failed test case produced no judgment rows at all.
         const criteria = (
