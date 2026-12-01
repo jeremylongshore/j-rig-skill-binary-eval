@@ -82,13 +82,27 @@ violations by independent replay; logs cannot infer those labels. Measure hook
 latency separately. Repeated stops are correlated observations, not independent
 weekly samples; never present a raw skip count without its denominator.
 
+For a weekly JSON summary, pass one current or archived log per scope:
+
+```bash
+python3 examples/skill-gates/outcomes.py /path/to/first/gate.log /path/to/second/gate.log
+```
+
+Each row groups evaluated stops by ISO week in UTC and policy mode. The unmet
+rate uses all evaluated stops. The retry pass rate uses the next observed stop
+after an unmet stop in the same file, mode and activation, and assigns the
+retry to the week it occurred. A fresh begin resets retry history. Missing
+denominators produce `null`. Log rotation breaks retry continuity. Select
+logs from comparable policies when measuring a rollout. The report emits
+aggregate counts and rates without finding text or session identifiers.
+
 The reviewed policy uses `enforce`. To trial a different task or host, start
 with a reviewed `observe` policy and repeat the controls before promotion.
 To roll this skill back to observation, change `mode` in `gates.json` to
 `observe`. Run `pnpm run harness:init` followed by `pnpm run harness:verify`,
 review the policy and corresponding manifest entry together, and begin a fresh
-session with the reviewed version. Missing positive evidence
-then blocks `Stop` with exit 2. `PostToolUse` observes but never converts a tool's
+session with the reviewed version. In enforce mode, missing positive evidence
+blocks `Stop` with exit 2. `PostToolUse` observes but never converts a tool's
 claimed success into evidence. PreToolUse denies exact listed tool names even
 in observe mode. This is a workflow deny list, not a shell or network sandbox:
 another tool can have equivalent capabilities. Runtime/configuration failures

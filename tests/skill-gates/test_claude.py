@@ -85,6 +85,19 @@ class ClaudeGates(unittest.TestCase):
         self.assertEqual(self.hook("Stop", session="two").returncode, 0)
         self.assertEqual(self.invoke("report", session="two").returncode, 2)
 
+    def test_weekly_outcomes_from_actual_hook_events(self):
+        self.begin("enforce")
+        self.assertEqual(self.hook("Stop").returncode, 2)
+        self.satisfy()
+        self.assertEqual(self.hook("Stop").returncode, 0)
+        log, = self.state.glob("*/gate.log")
+        report = subprocess.run([sys.executable, ROOT / "examples/skill-gates/outcomes.py", log],
+                                capture_output=True, text=True, check=True)
+        rows = json.loads(report.stdout)
+        self.assertEqual(sum(row["stops"] for row in rows), 2)
+        self.assertEqual(sum(row["blocked"] for row in rows), 1)
+        self.assertEqual(sum(row["recovered"] for row in rows), 1)
+
     def test_edit_invalidates_read_check_and_report_then_recovery(self):
         self.begin("enforce")
         self.satisfy()
