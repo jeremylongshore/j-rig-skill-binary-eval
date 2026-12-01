@@ -149,3 +149,22 @@ No workflow or scheduled job selects these rosters in this change. Both source
 profile sets passed canonical schema validation, which does not establish that
 any model met their criteria. Revert this additive selection support and stop
 selecting the new files to roll back; existing roster evidence remains retained.
+
+For a skill with a separate `sourceRef`, put its clean checkout at
+`<directory>/<commit>` and pass `--revisions-dir <directory>` to the runner.
+The producer checks the repository identity, commit and tracked skill inputs
+and records the selected commit on each evidence row.
+
+The audit-tests regression baseline contains the five case judgments from
+[producer run 46584384876, attempt 1](https://github.com/jeremylongshore/j-rig-skill-binary-eval/actions/runs/46584384876).
+Its source is the MiniMax-M3 criterion_results array in audit-tests.result.json
+from roster-outputs artifact 15461937741 (archive SHA-256
+935ce059d2042faf38ccc8c5adc409603152bd549cadf61de141b0c642abd11e).
+The comparison uses the recorded provider, model, eval-spec digest and baseline
+digest. Other provider/model combinations require their own reviewed baseline
+before their results can establish regression coverage.
+
+A previous yes becoming no or unsure is a regression. A previous no becoming
+yes is an improvement. Promotion requires all current criteria to pass and
+an executed comparison with zero regressions. Without a matching baseline the
+CLI records regression coverage as not-run and caps the evidence at advisory.

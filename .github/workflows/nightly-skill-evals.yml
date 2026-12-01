@@ -86,7 +86,13 @@ jobs:
 
       - name: Read pinned roster-source commit
         id: roster
-        run: echo "sha=$(node -p "require('./eval-roster/roster.json').source.ref")" >> "$GITHUB_OUTPUT"
+        run: |
+          jq -er '
+            def pin: select(type == "string" and test("^[a-f0-9]{40}\\z"));
+            (.source.ref | pin) as $base |
+            ([.skills[] | select(.key == "audit-tests")] | select(length == 1) | .[0].sourceRef | pin) as $audit |
+            "sha=\($base)\naudit=\($audit)"
+          ' eval-roster/roster.json >> "$GITHUB_OUTPUT"
 
       - name: Checkout roster source (read-only, pinned commit)
         uses: actions/checkout@v7
@@ -94,6 +100,14 @@ jobs:
           repository: jeremylongshore/claude-code-plugins-plus-skills
           ref: ${{ steps.roster.outputs.sha }}
           path: .roster-src
+
+      - name: Checkout reviewed audit-tests revision
+        uses: actions/checkout@v7
+        with:
+          repository: jeremylongshore/claude-code-plugins-plus-skills
+          ref: ${{ steps.roster.outputs.audit }}
+          persist-credentials: false
+          path: .roster-revisions/${{ steps.roster.outputs.audit }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -128,11 +142,11 @@ jobs:
           INPUT_MODELS: ${{ inputs.models || '' }}
         run: |
           set -euo pipefail
-          args=""
-          if [ -n "${INPUT_PROVIDER}" ]; then args="$args --provider ${INPUT_PROVIDER}"; fi
-          if [ -n "${INPUT_MODELS}" ]; then args="$args --models ${INPUT_MODELS}"; fi
-          # shellcheck disable=SC2086  # word-splitting of $args is intended
-          node eval-roster/run-roster.mjs --src .roster-src --out build/roster $args
+          args=()
+          if [[ -n "$INPUT_PROVIDER" ]]; then args+=(--provider "$INPUT_PROVIDER"); fi
+          if [[ -n "$INPUT_MODELS" ]]; then args+=(--models "$INPUT_MODELS"); fi
+          node eval-roster/run-roster.mjs --src .roster-src --revisions-dir .roster-revisions \
+            --out build/roster "${args[@]}"
 
       # Standalone install (NOT a workspace member): pins the kernel validators
       # to the exact version the dashboard verifies with, via the committed

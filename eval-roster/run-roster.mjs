@@ -63,15 +63,18 @@ function parseArgs(argv) {
     roster: join(repoRoot, "eval-roster", "roster.json"),
     out: join(repoRoot, "build", "roster"),
     skills: null,
+    revisionsDir: null,
     provider: null,
     models: null,
   };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--src") args.src = argv[++i] ?? "";
-    else if (argv[i] === "--roster") {
+    else if (argv[i] === "--roster" || argv[i] === "--revisions-dir") {
+      const option = argv[i];
       const value = argv[++i];
-      if (!value || value.startsWith("--")) throw new Error("--roster requires a file path");
-      args.roster = resolve(value);
+      if (!value || value.startsWith("--")) throw new Error(`${option} requires a file path`);
+      if (option === "--roster") args.roster = resolve(value);
+      else args.revisionsDir = resolve(value);
     } else if (argv[i] === "--out") args.out = argv[++i] ?? args.out;
     else if (argv[i] === "--skills") args.skills = (argv[++i] ?? "").split(",").filter(Boolean);
     else if (argv[i] === "--provider") args.provider = argv[++i] ?? null;
@@ -161,6 +164,27 @@ export function loadRoster(path) {
     }
     keys.add(skill.key);
     if (
+      skill.sourceRef !== undefined &&
+      (typeof skill.sourceRef !== "string" || !/^[0-9a-f]{40}(?![\s\S])/.test(skill.sourceRef))
+    ) {
+      throw new Error("skill sourceRef must be a full commit SHA");
+    }
+    if (skill.regressionBaseline !== undefined) {
+      const baseline = skill.regressionBaseline;
+      if (
+        !baseline ||
+        typeof baseline.provider !== "string" ||
+        !baseline.provider.trim() ||
+        typeof baseline.model !== "string" ||
+        !baseline.model.trim() ||
+        ![baseline.sha256, baseline.specSha256].every(
+          (digest) => typeof digest === "string" && /^[0-9a-f]{64}(?![\s\S])/.test(digest),
+        )
+      ) {
+        throw new Error("invalid roster regression baseline pin");
+      }
+    }
+    if (
       typeof skill.path !== "string" ||
       skill.path.includes("\\") ||
       skill.path.includes("\0") ||
@@ -214,12 +238,12 @@ function confinedPath(root, path) {
 }
 
 /** Bind the advertised pin to a clean local checkout; no remote requests. */
-export function verifySourceCheckout(src, roster, skills) {
+export function verifySourceCheckout(src, roster, skills, ref = roster.source.ref) {
   const root = realpathSync(src);
   if (sourceGit(root, ["rev-parse", "--show-toplevel"]) !== root) {
     throw new Error("--src must be the source checkout root");
   }
-  if (sourceGit(root, ["rev-parse", "HEAD"]) !== roster.source.ref) {
+  if (sourceGit(root, ["rev-parse", "HEAD"]) !== ref) {
     throw new Error("source checkout HEAD differs from roster.source.ref");
   }
   if (
@@ -285,8 +309,16 @@ function main() {
   const models =
     args.models ?? (effectiveProvider === rosterProvider ? (roster.models ?? null) : null);
   const skills = roster.skills.filter((s) => (args.skills ? args.skills.includes(s.key) : true));
+  const sources = new Map();
   try {
-    args.src = verifySourceCheckout(args.src, roster, skills);
+    for (const ref of new Set(skills.map((skill) => skill.sourceRef ?? roster.source.ref))) {
+      const selected = skills.filter((skill) => (skill.sourceRef ?? roster.source.ref) === ref);
+      if (ref !== roster.source.ref && !args.revisionsDir) {
+        throw new Error("supply --revisions-dir with the roster's additional pinned checkout");
+      }
+      const src = ref === roster.source.ref ? args.src : join(args.revisionsDir, ref);
+      sources.set(ref, verifySourceCheckout(src, roster, selected, ref));
+    }
   } catch (err) {
     console.error(`run-roster: ${err instanceof Error ? err.message : String(err)}`);
     return 1;
@@ -297,7 +329,8 @@ function main() {
   const summary = [];
   let ok = 0;
   for (const skill of skills) {
-    const skillDir = join(args.src, skill.path);
+    const skillsCommit = skill.sourceRef ?? roster.source.ref;
+    const skillDir = join(sources.get(skillsCommit), skill.path);
     const specPath = join(skillDir, "eval-spec.yaml");
     const statementsPath = join(args.out, `${skill.key}.statements.json`);
     const resultPath = join(args.out, `${skill.key}.result.json`);
@@ -307,7 +340,7 @@ function main() {
       status: "error",
       decisions: [],
       specSha256: null,
-      skillsCommit: roster.source.ref,
+      skillsCommit,
       statementsFile: null,
       errorReason: null,
       headroom: [],
@@ -316,6 +349,21 @@ function main() {
       if (!existsSync(join(skillDir, "SKILL.md"))) throw new Error(`no SKILL.md at ${skillDir}`);
       if (!existsSync(specPath)) throw new Error(`no eval-spec.yaml at ${skillDir}`);
       row.specSha256 = sha256HexOfFile(specPath);
+      const baselineArgs = [];
+      const baseline = skill.regressionBaseline;
+      if (
+        baseline &&
+        effectiveProvider === baseline.provider &&
+        models === baseline.model &&
+        !executionEnv.LLM_MODEL?.trim() &&
+        !executionEnv.LLM_BASE_URL?.trim()
+      ) {
+        const path = join(repoRoot, "eval-roster", "baselines", skill.key + ".json");
+        if (row.specSha256 !== baseline.specSha256 || sha256HexOfFile(path) !== baseline.sha256) {
+          throw new Error("reviewed regression baseline or evaluation spec digest mismatch");
+        }
+        baselineArgs.push("--regression-baseline", path);
+      }
       console.log(`\n=== ${skill.key} (provider: ${provider}) ===`);
       const stdout = execFileSync(
         process.execPath,
@@ -330,6 +378,7 @@ function main() {
           "--samples",
           String(roster.samples),
           ...(models ? ["--models", models] : []),
+          ...baselineArgs,
           "--run-self-test",
           // Unreviewed `scaffold-spec --draft` output must never gate a nightly.
           "--require-reviewed",

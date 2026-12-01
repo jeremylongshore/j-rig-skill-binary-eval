@@ -64,3 +64,8 @@ tests/skill-gates/*.py
 examples/skill-gates/*.py
 examples/skill-gates/*.json
 examples/skill-gates/verify-skill-gates/SKILL.md
+
+# Inputs to the production signed roster and its regression comparison.
+eval-roster/run-roster.mjs
+eval-roster/roster.json
+eval-roster/baselines/*.json
