@@ -616,6 +616,14 @@ it("admits only a matching capability identity before reading profiled regressio
     JSON.stringify({ execution_capability_profile: TEXT_ONLY_PROFILE, judgments: [] }),
   );
   await expect(prepare()).rejects.toThrow(/nonempty/);
+  writeFileSync(
+    path,
+    JSON.stringify({
+      execution_capability_profile: TEXT_ONLY_PROFILE,
+      judgments: [...judgments, ...judgments],
+    }),
+  );
+  await expect(prepare()).rejects.toThrow(/duplicate/);
   const valid = JSON.stringify({ execution_capability_profile: TEXT_ONLY_PROFILE, judgments });
   writeFileSync(path, valid);
   await expect(

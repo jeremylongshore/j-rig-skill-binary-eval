@@ -71,7 +71,12 @@ export function evaluateModelGovernance(input: GovernanceInput) {
     ranRegression = true;
     const baseline = input.regressionBaselineSnapshot;
     regressionBaselineSha256 = baseline.sha256;
-    regressions = detectRegressions(baseline.judgments, allJudgments, scoringCriteria);
+    regressions = detectRegressions(
+      baseline.judgments,
+      allJudgments,
+      scoringCriteria,
+      baseline.comparison,
+    );
     if (!opts.json) {
       const sacred = regressions.filter((r) => r.is_sacred).length;
       console.log(
@@ -175,6 +180,7 @@ export function loadRegressionBaselineSnapshot(
 ): {
   judgments: JudgmentResult[];
   sha256: string;
+  comparison: "criterion" | "case-and-criterion";
 } {
   let raw: unknown;
   let bytes: Buffer;
@@ -209,9 +215,13 @@ export function loadRegressionBaselineSnapshot(
   }
   const validVerdicts = new Set(["yes", "no", "unsure"]);
   const judgments = raw.map((row, i) => {
-    const r = row as { criterion_id?: unknown; verdict?: unknown };
+    const r = row as { criterion_id?: unknown; test_case_id?: unknown; verdict?: unknown };
     if (
+      !r ||
       typeof r.criterion_id !== "string" ||
+      (profile &&
+        r.test_case_id !== undefined &&
+        (typeof r.test_case_id !== "string" || !r.test_case_id)) ||
       typeof r.verdict !== "string" ||
       !validVerdicts.has(r.verdict)
     ) {
@@ -221,13 +231,25 @@ export function loadRegressionBaselineSnapshot(
     }
     return {
       criterion_id: r.criterion_id,
+      ...(profile && typeof r.test_case_id === "string" ? { test_case_id: r.test_case_id } : {}),
       verdict: r.verdict as JudgmentResult["verdict"],
       confidence: 1,
       reasoning: "loaded from --regression-baseline",
       method: "judge" as const,
     };
   });
-  return { judgments, sha256: "sha256:" + createHash("sha256").update(bytes).digest("hex") };
+  if (
+    profile &&
+    new Set(judgments.map((row) => JSON.stringify([row.test_case_id ?? null, row.criterion_id])))
+      .size !== judgments.length
+  ) {
+    throw new Error("--regression-baseline contains duplicate test-case and criterion pairs");
+  }
+  return {
+    judgments,
+    sha256: "sha256:" + createHash("sha256").update(bytes).digest("hex"),
+    comparison: profile ? "case-and-criterion" : "criterion",
+  };
 }
 
 /**

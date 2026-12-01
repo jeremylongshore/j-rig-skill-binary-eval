@@ -9,6 +9,8 @@ export type RolloutDecision = "ship" | "warn" | "block" | "obsolete_review";
  * A regression detected between two runs.
  */
 export interface Regression {
+  /** Retained when the comparison binds judgments to individual test cases. */
+  test_case_id?: string;
   criterion_id: string;
   previous_verdict: "yes" | "no";
   current_verdict: "yes" | "no" | "unsure";

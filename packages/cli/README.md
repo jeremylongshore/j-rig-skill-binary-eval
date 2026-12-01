@@ -77,12 +77,14 @@ together with the prior judgments to `--regression-baseline`:
     "id": "text-only-v1",
     "sha256": "sha256:<digest from the measured prior result>"
   },
-  "judgments": [{ "criterion_id": "example", "verdict": "yes" }]
+  "judgments": [{ "test_case_id": "case-1", "criterion_id": "example", "verdict": "yes" }]
 }
 ```
 
 Legacy arrays remain valid for the default execution context. A text-only profile
 rejects legacy arrays and mismatched profile IDs or digests before starting the model.
+For profiled comparisons, the prior and current sets of test-case and criterion pairs
+must match exactly. An invocation-wide criterion may omit its test-case ID.
 MCP and Claude Code execution supply their own tool capabilities.
 
 ### Execute MCP tools during skill evaluation
