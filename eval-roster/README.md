@@ -163,3 +163,8 @@ from roster-outputs artifact 15461937741 (archive SHA-256
 The comparison uses the recorded provider, model, eval-spec digest and baseline
 digest. Other provider/model combinations require their own reviewed baseline
 before their results can establish regression coverage.
+
+A previous yes becoming no or unsure is a regression. A previous no becoming
+yes is an improvement. Promotion requires all current criteria to pass and
+an executed comparison with zero regressions. Without a matching baseline the
+CLI records regression coverage as not-run and caps the evidence at advisory.

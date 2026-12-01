@@ -139,6 +139,7 @@ describe("explicit roster selection without provider execution", () => {
     writeFileSync(baseline, "[]");
     expect(invoke(root, args).status).toBe(1);
     expect(invoke(root, ["--roster", "selected.json"]).status).toBe(1);
+    expect(invoke(root, ["--revisions-dir", "--out"]).stderr).toContain("--revisions-dir requires");
   });
 
   it("selects a relative per-repo roster and retains explicit provider/model overrides", () => {

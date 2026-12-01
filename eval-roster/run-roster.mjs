@@ -69,11 +69,12 @@ function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--src") args.src = argv[++i] ?? "";
-    else if (argv[i] === "--revisions-dir") args.revisionsDir = argv[++i];
-    else if (argv[i] === "--roster") {
+    else if (argv[i] === "--roster" || argv[i] === "--revisions-dir") {
+      const option = argv[i];
       const value = argv[++i];
-      if (!value || value.startsWith("--")) throw new Error("--roster requires a file path");
-      args.roster = resolve(value);
+      if (!value || value.startsWith("--")) throw new Error(`${option} requires a file path`);
+      if (option === "--roster") args.roster = resolve(value);
+      else args.revisionsDir = resolve(value);
     } else if (argv[i] === "--out") args.out = argv[++i] ?? args.out;
     else if (argv[i] === "--skills") args.skills = (argv[++i] ?? "").split(",").filter(Boolean);
     else if (argv[i] === "--provider") args.provider = argv[++i] ?? null;
