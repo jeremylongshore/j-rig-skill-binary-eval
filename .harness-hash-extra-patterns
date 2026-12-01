@@ -24,6 +24,9 @@ scripts/assemble-manifest.ts
 scripts/canonical-payload.test.ts
 scripts/canonical-payload.fixture.json
 ci/emit-evidence/emit-evidence.ts
+ci/emit-evidence/profiled-input.ts
+ci/emit-evidence/tests/profiled-input.test.ts
+packages/cli/src/execution/text-only-profile.ts
 ci/emit-evidence/assemble-manifest.ts
 ci/emit-evidence/package.json
 ci/emit-evidence/pnpm-lock.yaml

@@ -48,6 +48,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { checkedInput, type ReviewedProfile, type ReviewedRoster } from "./profiled-input.ts";
 import {
   GateResultV1Schema,
   GATE_RESULT_V1_URI,
@@ -64,6 +65,7 @@ const REPO_KEY = "jrig";
 const WORKFLOW_FILE = "nightly-skill-evals.yml";
 
 interface RosterRow {
+  readonly reviewedExecutionProfile?: ReviewedProfile;
   readonly key: string;
   readonly path: string;
   readonly status: "ok" | "error";
@@ -92,6 +94,7 @@ function evalFailedReasons(row: Pick<RosterRow, "key" | "errorReason">): string[
 }
 
 interface GateOutcome {
+  readonly profiledInputHash?: string;
   readonly gateName: string;
   readonly gateVersion: string;
   readonly decision: "pass" | "fail" | "advisory" | "error";
@@ -170,7 +173,8 @@ export interface EmitRow {
 export function buildGateResult(o: GateOutcome, ctx: EmitContext): Record<string, unknown> {
   const gateId = `${REPO_KEY}:ci:${o.gateName}`;
   const policyHash = `sha256:${o.specSha256}`;
-  const inputHash = `sha256:${sha256Hex(`${o.skillsCommit}:${o.gateName}:${policyHash}`)}`;
+  const inputHash =
+    o.profiledInputHash ?? `sha256:${sha256Hex(`${o.skillsCommit}:${o.gateName}:${policyHash}`)}`;
   const body: Record<string, unknown> = {
     gate_id: gateId,
     gate_name: o.gateName,
@@ -345,9 +349,8 @@ interface StatementPredicate {
  * `provider: "stub"`, and stub rows must NEVER become signed evidence — the
  * whole emit aborts rather than laundering placeholder verdicts.
  */
-function statementReasons(rosterDir: string, row: RosterRow): string[] {
-  if (row.statementsFile === null) return [];
-  const parsed: unknown = JSON.parse(readFileSync(join(rosterDir, row.statementsFile), "utf8"));
+function statementReasons(parsed: unknown, row: RosterRow): string[] {
+  if (parsed === undefined) return [];
   if (!Array.isArray(parsed)) {
     throw new Error(
       `${row.key}: statements file is not a JSON array — refusing to emit from a malformed artifact`,
@@ -372,7 +375,15 @@ function statementReasons(rosterDir: string, row: RosterRow): string[] {
   return reasons.slice(0, 6);
 }
 
-export function collectOutcomes(rosterDir: string): GateOutcome[] {
+export function collectOutcomes(
+  rosterDir: string,
+  configDir = join(import.meta.dirname, "../../eval-roster"),
+  overrides: { provider?: string; models?: string } = {},
+): GateOutcome[] {
+  const roster: ReviewedRoster = JSON.parse(readFileSync(join(configDir, "roster.json"), "utf8"));
+  const provider = (overrides.provider || roster.provider).trim().toLowerCase();
+  const models =
+    overrides.models || (provider === roster.provider.trim().toLowerCase() ? roster.models : null);
   const summaryPath = join(rosterDir, "roster-summary.json");
   if (!existsSync(summaryPath)) {
     throw new Error(`missing ${summaryPath} — run eval-roster/run-roster.mjs first`);
@@ -385,11 +396,45 @@ export function collectOutcomes(rosterDir: string): GateOutcome[] {
   }
   const summary = parsedSummary as readonly RosterRow[];
   if (summary.length === 0) throw new Error("roster summary is empty");
+  if (
+    summary.length !== roster.skills.length ||
+    new Set(summary.map((row) => row.key)).size !== summary.length
+  )
+    throw new Error("roster summary must contain every reviewed skill exactly once");
   return summary.map((row) => {
+    const reviewed = roster.skills.find((skill) => skill.key === row.key);
+    if (
+      !reviewed ||
+      !/^[a-z0-9][a-z0-9-]*$/.test(row.key) ||
+      (row.status !== "ok" && row.status !== "error")
+    )
+      throw new Error("unknown roster skill or status");
+    const filename = row.key + ".statements.json";
+    if (row.statementsFile !== null && row.statementsFile !== filename)
+      throw new Error("unexpected roster statement filename");
+    const statementPath = join(rosterDir, filename);
+    const inspectError =
+      reviewed.regressionBaseline?.executionCapabilityProfile !== undefined &&
+      row.status === "error" &&
+      existsSync(statementPath);
+    const bytes =
+      (row.status === "ok" && row.statementsFile !== null) || inspectError
+        ? readFileSync(statementPath)
+        : undefined;
+    const statements: unknown = bytes ? JSON.parse(bytes.toString("utf8")) : undefined;
+    const profiledInputHash = checkedInput(
+      row,
+      roster,
+      { provider, models },
+      join(configDir, "baselines"),
+      bytes,
+      statements,
+    );
     const evalFailed = row.status !== "ok" || row.specSha256 === null;
     const decision = evalFailed ? "error" : aggregateDecision(row.decisions);
-    const reasons = evalFailed ? evalFailedReasons(row) : statementReasons(rosterDir, row);
+    const reasons = evalFailed ? evalFailedReasons(row) : statementReasons(statements, row);
     const outcome: GateOutcome = {
+      ...(profiledInputHash ? { profiledInputHash } : {}),
       gateName: row.key,
       gateVersion: "1.0.0",
       decision,
@@ -548,7 +593,10 @@ function main(argv: readonly string[]): number {
     return 0;
   }
   const ctx = ciCtx();
-  const outcomes = collectOutcomes(args.roster);
+  const outcomes = collectOutcomes(args.roster, undefined, {
+    provider: process.env["INPUT_PROVIDER"],
+    models: process.env["INPUT_MODELS"],
+  });
   const rows = buildRows(outcomes, ctx);
   writeEmit(rows, args.ref, args.out);
   console.log(

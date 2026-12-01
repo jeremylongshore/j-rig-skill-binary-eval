@@ -14,7 +14,7 @@
   },
   "scripts": {
     "test:signing": "node --experimental-strip-types --import ./tests/deny-network.ts --test ./tests/*.test.ts",
-    "typecheck:signing": "tsc --noEmit --allowImportingTsExtensions --target ES2022 --module NodeNext --moduleResolution NodeNext --strict --skipLibCheck sign-evidence.ts tests/sign-evidence.test.ts tests/migration-provenance.test.ts"
+    "typecheck:signing": "tsc --noEmit --allowImportingTsExtensions --target ES2022 --module NodeNext --moduleResolution NodeNext --strict --skipLibCheck sign-evidence.ts tests/sign-evidence.test.ts tests/migration-provenance.test.ts tests/profiled-input.test.ts"
   },
   "devDependencies": {
     "@types/node": "22.19.21",
