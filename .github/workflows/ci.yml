@@ -201,6 +201,9 @@ jobs:
       # test:coverage enforces the ratchet-from-here coverage floor declared in
       # vitest.config.ts (thresholds block). Floor is the measured baseline
       # rounded down — green today, can only ratchet up.
+      - name: Check fixed calibration artifact boundary
+        run: python3 -m unittest discover -s ci/audit-tests-calibration
+
       - name: Test (with coverage floor enforced)
         run: pnpm run test:coverage
 
