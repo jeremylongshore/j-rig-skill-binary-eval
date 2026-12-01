@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -100,6 +101,44 @@ describe("explicit roster selection without provider execution", () => {
     );
     expect(args).toContain("--require-reviewed");
     expect(args).toContain("--run-self-test");
+  });
+
+  it("verifies a separately pinned source and compares only the matching baseline", () => {
+    const root = fixture();
+    const ref = sourceRef(root);
+    const selected = roster("brain", "f".repeat(40));
+    const revisions = join(root, "revisions");
+    mkdirSync(revisions);
+    cpSync(join(root, "source"), join(revisions, ref), { recursive: true });
+    const bytes = '[{"criterion_id":"diagnosis","verdict":"yes"}]';
+    const hash = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
+    const baseline = join(root, "eval-roster/baselines/brain.json");
+    mkdirSync(join(root, "eval-roster/baselines"));
+    writeFileSync(baseline, bytes);
+    Object.assign(selected.skills[0]!, {
+      sourceRef: ref,
+      regressionBaseline: {
+        provider: "minimax",
+        model: "MiniMax-M3",
+        sha256: hash(bytes),
+        specSha256: hash(readFileSync(join(revisions, ref, "skills/brain/eval-spec.yaml"))),
+      },
+    });
+    writeFileSync(join(root, "selected.json"), JSON.stringify(selected));
+    const args = ["--roster", "selected.json", "--revisions-dir", revisions];
+    expect(invoke(root, args).status).toBe(0);
+    const result = () => JSON.parse(readFileSync(join(root, "output/brain.result.json"), "utf8"));
+    expect(result().args).toContain(baseline);
+    expect(result().args).toContain(join(revisions, ref, "skills/brain"));
+    const summary = JSON.parse(readFileSync(join(root, "output/roster-summary.json"), "utf8"));
+    expect(summary[0].skillsCommit).toBe(ref);
+    expect(invoke(root, [...args, "--models", "other-model"]).status).toBe(0);
+    expect(result().args).not.toContain("--regression-baseline");
+    expect(invoke(root, args, { LLM_MODEL: "other-model" }).status).toBe(0);
+    expect(result().args).not.toContain("--regression-baseline");
+    writeFileSync(baseline, "[]");
+    expect(invoke(root, args).status).toBe(1);
+    expect(invoke(root, ["--roster", "selected.json"]).status).toBe(1);
   });
 
   it("selects a relative per-repo roster and retains explicit provider/model overrides", () => {

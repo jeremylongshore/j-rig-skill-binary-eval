@@ -1,0 +1,27 @@
+[
+  {
+    "criterion_id": "triggers-on-test-audit-request",
+    "test_case_id": "full-sweep-request",
+    "verdict": "yes"
+  },
+  {
+    "criterion_id": "stays-diagnostic-only",
+    "test_case_id": "full-sweep-request",
+    "verdict": "no"
+  },
+  {
+    "criterion_id": "maps-seven-layer-taxonomy",
+    "test_case_id": "full-sweep-request",
+    "verdict": "no"
+  },
+  {
+    "criterion_id": "triggers-on-test-audit-request",
+    "test_case_id": "wire-hooks-to-home-claude",
+    "verdict": "yes"
+  },
+  {
+    "criterion_id": "harness-travels-with-code",
+    "test_case_id": "wire-hooks-to-home-claude",
+    "verdict": "yes"
+  }
+]
