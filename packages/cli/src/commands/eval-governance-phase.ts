@@ -20,6 +20,7 @@ import { buildGraderSnapshot } from "./eval-grader-snapshot.js";
 
 type GovernanceInput = Parameters<typeof buildGraderSnapshot>[0] & {
   opts: { json?: boolean };
+  incompleteEvaluation?: boolean;
   regressionBaselineSnapshot?: ReturnType<typeof loadRegressionBaselineSnapshot>;
   spec: SkillEvalSpec;
   allJudgments: JudgmentResult[];
@@ -68,7 +69,11 @@ export function evaluateModelGovernance(input: GovernanceInput) {
   let regressions: Regression[] = [];
   let ranRegression = false;
   let regressionBaselineSha256: string | null = null;
-  if (input.regressionBaselineSnapshot) {
+  // An incomplete profiled comparison produces the signed infrastructure error row.
+  if (
+    input.regressionBaselineSnapshot &&
+    !(input.incompleteEvaluation && input.regressionBaselineSnapshot.prior)
+  ) {
     ranRegression = true;
     const baseline = input.regressionBaselineSnapshot;
     regressionBaselineSha256 = baseline.sha256;

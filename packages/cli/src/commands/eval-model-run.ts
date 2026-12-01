@@ -292,12 +292,8 @@ export async function evaluateSingleModel(
     const { ranRegression, scoreCard, decision, report, promotionEvidence } =
       evaluateModelGovernance({
         opts,
-        // Infrastructure failures have their own signed error row and no complete
-        // profiled judgment set to compare.
-        regressionBaselineSnapshot:
-          evaluationFailure && context.capabilityProfile
-            ? undefined
-            : context.regressionBaselineSnapshot,
+        regressionBaselineSnapshot: context.regressionBaselineSnapshot,
+        incompleteEvaluation: Boolean(evaluationFailure),
         allJudgments,
         scoringCriteria,
         spec,

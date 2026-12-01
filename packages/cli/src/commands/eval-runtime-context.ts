@@ -670,21 +670,7 @@ function resolveBatchLineage() {
     : {};
 }
 
-/** Prepare invocation-owned resources once, before any model starts. */
-export async function prepareEvaluationInvocation(
-  skillDir: string,
-  opts: EvalOptions,
-  command: Command,
-) {
-  // Provider selection (iaj-E10): when ANTHROPIC_API_KEY is set we run
-  // the REAL Anthropic provider and the output is ground truth. Without
-  // a key, stub mode is the only available path — and stub-mode opt-in is
-  // enforced inside each stub provider constructor (IEP Convergence Debt
-  // Plan Priority 2; the gate is structurally inviolable). A
-  // belt-and-suspenders assertStubAllowed() is retained at the entry
-  // point so the REFUSED error surfaces BEFORE expensive I/O when stub
-  // mode is the only path — but ONLY when there is no real key, so a real
-  // dogfood run is never gated behind J_RIG_ALLOW_STUB.
+function resolveExecutionContext(opts: EvalOptions) {
   const pacingPolicy = requestPacingPolicy(opts.judgeRequestsPerMinute);
   const executionParameters = resolveExecutionParameters(opts, process.env);
   let executionMetadata: Record<string, unknown> = executionParameters
@@ -718,12 +704,43 @@ export async function prepareEvaluationInvocation(
     }
     executionMetadata = { ...executionMetadata, execution_capability_profile: TEXT_ONLY_PROFILE };
   }
+  const selectedProfile = capabilityProfile === undefined ? undefined : TEXT_ONLY_PROFILE;
   const regressionBaselineSnapshot = opts.regressionBaseline
-    ? loadRegressionBaselineSnapshot(
-        opts.regressionBaseline,
-        capabilityProfile ? TEXT_ONLY_PROFILE : undefined,
-      )
+    ? loadRegressionBaselineSnapshot(opts.regressionBaseline, selectedProfile)
     : undefined;
+  return {
+    pacingPolicy,
+    executionParameters,
+    executionMetadata,
+    claudeCodeSettings,
+    capabilityProfile: selectedProfile?.id,
+    regressionBaselineSnapshot,
+  };
+}
+
+/** Prepare invocation-owned resources once, before any model starts. */
+export async function prepareEvaluationInvocation(
+  skillDir: string,
+  opts: EvalOptions,
+  command: Command,
+) {
+  // Provider selection (iaj-E10): when ANTHROPIC_API_KEY is set we run
+  // the REAL Anthropic provider and the output is ground truth. Without
+  // a key, stub mode is the only available path — and stub-mode opt-in is
+  // enforced inside each stub provider constructor (IEP Convergence Debt
+  // Plan Priority 2; the gate is structurally inviolable). A
+  // belt-and-suspenders assertStubAllowed() is retained at the entry
+  // point so the REFUSED error surfaces BEFORE expensive I/O when stub
+  // mode is the only path — but ONLY when there is no real key, so a real
+  // dogfood run is never gated behind J_RIG_ALLOW_STUB.
+  const {
+    pacingPolicy,
+    executionParameters,
+    executionMetadata,
+    claudeCodeSettings,
+    capabilityProfile,
+    regressionBaselineSnapshot,
+  } = resolveExecutionContext(opts);
   const hasRealKey = hasAnyRealKey(opts.provider);
   if (pacingPolicy && ((!hasRealKey && !opts.judgeProvider) || opts.judgeProvider === "stub"))
     throw new Error("--judge-requests-per-minute requires a native judge endpoint");
@@ -833,7 +850,7 @@ export async function prepareEvaluationInvocation(
     pacing: pacingPolicy ? new RequestPacer(pacingPolicy) : undefined,
     executionParameters,
     executionMetadata,
-    capabilityProfile: capabilityProfile === undefined ? undefined : TEXT_ONLY_PROFILE.id,
+    capabilityProfile,
     regressionBaselineSnapshot,
     claudeCodeSettings,
     toolConfig,
