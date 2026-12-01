@@ -90,7 +90,7 @@ export function registerEvalCommand(program: Command): void {
     )
     .option(
       "--regression-baseline <path>",
-      "Layer 4 (Regression protection): path to a prior run's judgments — a JSON array of " +
+      "Layer 4 (Regression protection): a prior --emit-bundle Statement file for profiled runs, or a legacy JSON array of " +
         '{ "criterion_id": string, "verdict": "yes"|"no"|"unsure" }. A criterion that passed then and ' +
         "fails now is a regression; a SACRED (regression_critical) regression BLOCKS the rollout. " +
         "Omit to skip the regression layer (reported skipped).",
@@ -102,6 +102,10 @@ export function registerEvalCommand(program: Command): void {
         "output, not the model's claim. OPT-IN: this runs a command the eval-spec declares, so " +
         "only pass it for skills you trust. The command runs shell-free, in the skill dir, with " +
         "a scoped env (no inherited API keys) and a timeout.",
+    )
+    .option(
+      "--execution-capability-profile <id>",
+      "Declare text-only-v1 host capabilities on OpenAI-compatible functional executions. Profiled regression baselines must match that declaration.",
     )
     .option(
       "--execution-provider <name>",

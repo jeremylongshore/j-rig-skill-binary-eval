@@ -1,3 +1,4 @@
+import { TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
 import { expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { buildGraderSnapshot } from "./eval-grader-snapshot.js";
@@ -63,4 +64,17 @@ it("binds explicit pacing policy to grader identity without changing default sna
   expect(digest(snapshot(30))).not.toBe(digest(snapshot(60)));
   expect(digest(snapshot(30))).not.toBe(digest(buildGraderSnapshot(base)));
   expect(snapshot(30)).toMatchObject({ request_pacing: { requests_per_minute: 30 } });
+});
+
+it("binds the exact host declaration digest to grader identity only when selected", () => {
+  const input = JSON.parse(fixtures[0]!.input) as Parameters<typeof buildGraderSnapshot>[0];
+  const digest = (executionMetadata: Record<string, unknown>) =>
+    createHash("sha256")
+      .update(JSON.stringify(buildGraderSnapshot({ ...input, executionMetadata })))
+      .digest("hex");
+  const profiled = digest({ execution_capability_profile: TEXT_ONLY_PROFILE });
+  expect(profiled).not.toBe(digest({}));
+  expect(profiled).not.toBe(
+    digest({ execution_capability_profile: { ...TEXT_ONLY_PROFILE, sha256: "different" } }),
+  );
 });

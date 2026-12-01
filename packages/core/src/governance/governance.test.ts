@@ -58,6 +58,29 @@ describe("regression detection", () => {
     expect(detectRegressions(prev, curr, criteria)).toHaveLength(0);
   });
 
+  it("compares repeated criteria in their own cases and refuses incomplete pairs", () => {
+    const prior = [
+      { ...result("c1", "yes"), test_case_id: "a" },
+      { ...result("c1", "no"), test_case_id: "b" },
+      result("c2", "yes"),
+    ];
+    const current = [prior[1]!, { ...prior[0]!, verdict: "no" as const }, prior[2]!];
+    const compare = (rows: JudgmentResult[]) =>
+      detectRegressions(prior, rows, criteria, "case-and-criterion");
+    expect(compare(current)).toMatchObject([{ criterion_id: "c1", test_case_id: "a" }]);
+    expect(compare([...prior].reverse())).toEqual([]);
+    for (const bad of [
+      current.slice(1),
+      [prior[0]!, prior[0]!, prior[2]!],
+      [...prior, result("extra", "yes")],
+    ]) {
+      expect(() => compare(bad)).toThrow(/identical unique test-case and criterion pairs/);
+    }
+    expect(() =>
+      detectRegressions([...prior, prior[0]!], prior, criteria, "case-and-criterion"),
+    ).toThrow(/identical unique/);
+    expect(detectRegressions(prior, current, criteria)).toEqual([]);
+  });
   it("does not flag unchanged results", () => {
     const prev = [result("c1", "yes")];
     const curr = [result("c1", "yes")];

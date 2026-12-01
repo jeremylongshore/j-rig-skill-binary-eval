@@ -57,6 +57,33 @@ j-rig refine                         # eval-guided SKILL.md improvement loop
 `j-rig eval <skill-dir>` expects an `eval-spec.yaml` (or `--spec <path>`) and
 writes evidence to a local SQLite DB (`--db <path>`, default `j-rig.db`).
 
+### Declare a text-only execution host
+
+Use `j-rig eval ./skill --provider openai --execution-capability-profile text-only-v1`
+to tell the execution model that it has one text response and no tools or workspace.
+The skill and naked baseline receive the same host declaration. Trigger and judge prompts
+stay independent. A proposed tool call in the answer remains text and records zero calls.
+The default single-completion request continues to use the skill body as its system prompt.
+
+The evaluation result and statement metadata include `execution_capability_profile`
+with its ID and the SHA-256 of the exact host prefix. The grader snapshot also binds
+the effective execution model and the execution and judge endpoints. Save a prior run's complete statement bundle,
+then supply its original bytes to the paired run.
+
+```bash
+j-rig eval ./prior-skill --spec ./eval.yaml --provider openai --models fixture-model \
+  --execution-capability-profile text-only-v1 --emit-bundle prior.statements.json
+j-rig eval ./candidate-skill --spec ./eval.yaml --provider openai --models fixture-model \
+  --execution-capability-profile text-only-v1 --regression-baseline prior.statements.json
+```
+
+A profiled comparison requires one ground-truth rollout statement with matching profile,
+provider, model, full evaluation spec and grader snapshot. Each expected test-case and
+criterion pair must appear exactly once. The comparison records the SHA-256 of the input
+file. For an externally supplied baseline, independently verify the signature of its
+statement before importing it. The default execution context accepts legacy judgment arrays.
+MCP and Claude Code execution supply their own tool capabilities.
+
 ### Execute MCP tools during skill evaluation
 
 Pass `--mcp-config ./eval-mcp.json` to let the execution model call explicitly

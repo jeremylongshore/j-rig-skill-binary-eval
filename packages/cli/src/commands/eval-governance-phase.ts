@@ -1,3 +1,4 @@
+import { readProfiledStatement } from "./eval-profile-baseline.js";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
@@ -13,11 +14,14 @@ import {
   type EvalCorrelation,
   type HeadroomAssessment,
 } from "@j-rig/core";
+import type { TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
 import type { SkillEvalSpec } from "../lib/loaders.js";
 import { buildGraderSnapshot } from "./eval-grader-snapshot.js";
 
 type GovernanceInput = Parameters<typeof buildGraderSnapshot>[0] & {
-  opts: { regressionBaseline?: string; json?: boolean };
+  opts: { json?: boolean };
+  incompleteEvaluation?: boolean;
+  regressionBaselineSnapshot?: ReturnType<typeof loadRegressionBaselineSnapshot>;
   spec: SkillEvalSpec;
   allJudgments: JudgmentResult[];
   isObsolete: boolean;
@@ -65,11 +69,20 @@ export function evaluateModelGovernance(input: GovernanceInput) {
   let regressions: Regression[] = [];
   let ranRegression = false;
   let regressionBaselineSha256: string | null = null;
-  if (opts.regressionBaseline) {
+  // An incomplete profiled comparison produces the signed infrastructure error row.
+  if (
+    input.regressionBaselineSnapshot &&
+    !(input.incompleteEvaluation && input.regressionBaselineSnapshot.prior)
+  ) {
     ranRegression = true;
-    const baseline = loadRegressionBaselineSnapshot(opts.regressionBaseline);
+    const baseline = input.regressionBaselineSnapshot;
     regressionBaselineSha256 = baseline.sha256;
-    regressions = detectRegressions(baseline.judgments, allJudgments, scoringCriteria);
+    regressions = detectRegressions(
+      baseline.judgments,
+      allJudgments,
+      scoringCriteria,
+      baseline.comparison,
+    );
     if (!opts.json) {
       const sacred = regressions.filter((r) => r.is_sacred).length;
       console.log(
@@ -167,9 +180,14 @@ export function loadRegressionBaseline(path: string): JudgmentResult[] {
 }
 
 /** Bind the comparison and evidence digest to one exact filesystem snapshot. */
-function loadRegressionBaselineSnapshot(path: string): {
+export function loadRegressionBaselineSnapshot(
+  path: string,
+  profile?: typeof TEXT_ONLY_PROFILE,
+): {
   judgments: JudgmentResult[];
   sha256: string;
+  comparison: "criterion" | "case-and-criterion";
+  prior?: ReturnType<typeof readProfiledStatement>;
 } {
   let raw: unknown;
   let bytes: Buffer;
@@ -181,6 +199,8 @@ function loadRegressionBaselineSnapshot(path: string): {
       `--regression-baseline: could not read/parse "${path}": ${e instanceof Error ? e.message : String(e)}`,
     );
   }
+  const prior = profile ? readProfiledStatement(raw) : undefined;
+  if (prior) raw = prior.criteria;
   if (!Array.isArray(raw)) {
     throw new Error(
       `--regression-baseline: "${path}" must be a JSON array of { criterion_id, verdict }`,
@@ -188,9 +208,13 @@ function loadRegressionBaselineSnapshot(path: string): {
   }
   const validVerdicts = new Set(["yes", "no", "unsure"]);
   const judgments = raw.map((row, i) => {
-    const r = row as { criterion_id?: unknown; verdict?: unknown };
+    const r = row as { criterion_id?: unknown; test_case_id?: unknown; verdict?: unknown };
     if (
+      !r ||
       typeof r.criterion_id !== "string" ||
+      (profile &&
+        r.test_case_id !== undefined &&
+        (typeof r.test_case_id !== "string" || !r.test_case_id)) ||
       typeof r.verdict !== "string" ||
       !validVerdicts.has(r.verdict)
     ) {
@@ -200,13 +224,26 @@ function loadRegressionBaselineSnapshot(path: string): {
     }
     return {
       criterion_id: r.criterion_id,
+      ...(profile && typeof r.test_case_id === "string" ? { test_case_id: r.test_case_id } : {}),
       verdict: r.verdict as JudgmentResult["verdict"],
       confidence: 1,
       reasoning: "loaded from --regression-baseline",
       method: "judge" as const,
     };
   });
-  return { judgments, sha256: "sha256:" + createHash("sha256").update(bytes).digest("hex") };
+  if (
+    profile &&
+    new Set(judgments.map((row) => JSON.stringify([row.test_case_id ?? null, row.criterion_id])))
+      .size !== judgments.length
+  ) {
+    throw new Error("--regression-baseline contains duplicate test-case and criterion pairs");
+  }
+  return {
+    judgments,
+    sha256: "sha256:" + createHash("sha256").update(bytes).digest("hex"),
+    comparison: profile ? "case-and-criterion" : "criterion",
+    prior,
+  };
 }
 
 /**

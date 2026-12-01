@@ -1,3 +1,8 @@
+import { assertProfiledCoverage } from "./eval-profile-baseline.js";
+import { buildGraderSnapshot } from "./eval-grader-snapshot.js";
+import { hashCanonicalJson } from "@j-rig/core";
+import { TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
+import { loadRegressionBaselineSnapshot } from "./eval-governance-phase.js";
 import { retainRequestPacing } from "./eval-pacing-evidence.js";
 import { RequestPacer, requestPacingPolicy } from "../providers/request-pacing.js";
 import { evaluateDeclaredSelfTest } from "./eval-self-test.js";
@@ -88,6 +93,7 @@ export interface EvalOptions {
   traceBoundary?: boolean;
   mcpConfig?: string;
   executionReasoningEffort?: string;
+  executionCapabilityProfile?: string;
   runSelfTest?: boolean;
   requireReviewed?: boolean;
   samples?: string;
@@ -189,6 +195,7 @@ interface SelectedProviders {
   judge: JudgeProvider;
   /** true = real model API (ground truth); false = stub (NOT ground truth). */
   real: boolean;
+  profiledExecution?: { provider: string; model: string; endpoint_sha256: string };
   /** Short provider name recorded in evidence (`anthropic`/`deepseek`/`stub`/…). */
   providerName: string;
   /**
@@ -212,6 +219,7 @@ interface ProviderExtras {
   pacing?: RequestPacer;
   costSession?: GovernedCostSession;
   executionReasoningEffort?: ReasoningEffort;
+  capabilityProfile?: typeof TEXT_ONLY_PROFILE.id;
   meter?: EvalCostMeter;
   /** Pre-call spend/latency guard; wraps outside the meter (providers/budget.ts). */
   budget?: RunBudget;
@@ -454,10 +462,24 @@ function selectProviders(
             effectiveModel,
             provider,
             extras?.executionReasoningEffort,
+            extras?.capabilityProfile,
           ),
           judge: new OpenAICompatJudgeProvider(effectiveModel, provider),
           real: true,
           providerName: cfg.name,
+          ...(extras?.capabilityProfile
+            ? {
+                profiledExecution: {
+                  provider: cfg.name,
+                  model: effectiveModel,
+                  endpoint_sha256:
+                    "sha256:" +
+                    createHash("sha256")
+                      .update(cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions")
+                      .digest("hex"),
+                },
+              }
+            : {}),
           judgeProviderName: cfg.name,
           judgeModelId: effectiveModel,
           judgeEndpoint: `${cfg.baseUrl.replace(/\/+$/, "")}/chat/completions`,
@@ -465,6 +487,9 @@ function selectProviders(
       }
     }
 
+    if (extras?.capabilityProfile) {
+      throw new Error("text-only-v1 requires a real OpenAI-compatible execution provider");
+    }
     if (extras?.executionReasoningEffort !== undefined) {
       throw new Error(
         "--execution-reasoning-effort requires a real OpenAI-compatible execution provider",
@@ -645,6 +670,55 @@ function resolveBatchLineage() {
     : {};
 }
 
+function resolveExecutionContext(opts: EvalOptions) {
+  const pacingPolicy = requestPacingPolicy(opts.judgeRequestsPerMinute);
+  const executionParameters = resolveExecutionParameters(opts, process.env);
+  let executionMetadata: Record<string, unknown> = executionParameters
+    ? { execution_parameters: executionParameters }
+    : {};
+  const claudeCodeSettings = resolveClaudeCodeSettings(opts);
+  if (claudeCodeSettings) {
+    executionMetadata = {
+      ...executionMetadata,
+      execution_provider: CLAUDE_CODE_PROVIDER_NAME,
+    };
+  }
+  if (pacingPolicy) executionMetadata = { ...executionMetadata, request_pacing: pacingPolicy };
+  const capabilityProfile = opts.executionCapabilityProfile;
+  if (capabilityProfile !== undefined) {
+    if (capabilityProfile !== TEXT_ONLY_PROFILE.id) {
+      throw new Error("--execution-capability-profile must be text-only-v1");
+    }
+    const preferred = opts.provider?.trim().toLowerCase();
+    if (
+      opts.functional === false ||
+      claudeCodeSettings ||
+      opts.mcpConfig !== undefined ||
+      opts.judgeProvider?.trim().toLowerCase() === "stub" ||
+      preferred === "stub" ||
+      preferred === "anthropic" ||
+      !resolveOpenAICompatConfig(process.env, preferred)
+    ) {
+      throw new Error(
+        "text-only-v1 requires real OpenAI-compatible functional execution without a tool runtime",
+      );
+    }
+    executionMetadata = { ...executionMetadata, execution_capability_profile: TEXT_ONLY_PROFILE };
+  }
+  const selectedProfile = capabilityProfile === undefined ? undefined : TEXT_ONLY_PROFILE;
+  const regressionBaselineSnapshot = opts.regressionBaseline
+    ? loadRegressionBaselineSnapshot(opts.regressionBaseline, selectedProfile)
+    : undefined;
+  return {
+    pacingPolicy,
+    executionParameters,
+    executionMetadata,
+    claudeCodeSettings,
+    capabilityProfile: selectedProfile?.id,
+    regressionBaselineSnapshot,
+  };
+}
+
 /** Prepare invocation-owned resources once, before any model starts. */
 export async function prepareEvaluationInvocation(
   skillDir: string,
@@ -660,19 +734,14 @@ export async function prepareEvaluationInvocation(
   // point so the REFUSED error surfaces BEFORE expensive I/O when stub
   // mode is the only path — but ONLY when there is no real key, so a real
   // dogfood run is never gated behind J_RIG_ALLOW_STUB.
-  const pacingPolicy = requestPacingPolicy(opts.judgeRequestsPerMinute);
-  const executionParameters = resolveExecutionParameters(opts, process.env);
-  let executionMetadata: Record<string, unknown> = executionParameters
-    ? { execution_parameters: executionParameters }
-    : {};
-  const claudeCodeSettings = resolveClaudeCodeSettings(opts);
-  if (claudeCodeSettings) {
-    executionMetadata = {
-      ...executionMetadata,
-      execution_provider: CLAUDE_CODE_PROVIDER_NAME,
-    };
-  }
-  if (pacingPolicy) executionMetadata = { ...executionMetadata, request_pacing: pacingPolicy };
+  const {
+    pacingPolicy,
+    executionParameters,
+    executionMetadata,
+    claudeCodeSettings,
+    capabilityProfile,
+    regressionBaselineSnapshot,
+  } = resolveExecutionContext(opts);
   const hasRealKey = hasAnyRealKey(opts.provider);
   if (pacingPolicy && ((!hasRealKey && !opts.judgeProvider) || opts.judgeProvider === "stub"))
     throw new Error("--judge-requests-per-minute requires a native judge endpoint");
@@ -691,6 +760,8 @@ export async function prepareEvaluationInvocation(
     spec,
     command.getOptionValueSource("models") === "cli",
   );
+  if (capabilityProfile && opts.regressionBaseline && models.length !== 1)
+    throw new Error("--regression-baseline requires one model for a profiled comparison");
   const database = openDb(opts.db);
   const skillName = skill.frontmatter.name;
   // Kernel cutover [9k5h.15]: the standard tier is open-world on optional
@@ -780,6 +851,8 @@ export async function prepareEvaluationInvocation(
     pacing: pacingPolicy ? new RequestPacer(pacingPolicy) : undefined,
     executionParameters,
     executionMetadata,
+    capabilityProfile,
+    regressionBaselineSnapshot,
     claudeCodeSettings,
     toolConfig,
     absDir,
@@ -826,9 +899,6 @@ export function startEvaluationModel(context: EvaluationInvocation, model: strin
     skillSnapshotSha,
   } = context;
   const modelStart = Date.now();
-  const svId = getOrCreateSkillVersion(database, skillName, skillVersion, skillContent);
-  const runId = createRun(database, svId, "full", model);
-  transitionRun(database, runId, "running");
 
   // Select real vs stub providers ONCE per model so the trigger /
   // execution / judge layers all run against the same backend and the
@@ -845,6 +915,7 @@ export function startEvaluationModel(context: EvaluationInvocation, model: strin
     costSession,
     ...(runBudget.active ? { budget: runBudget } : {}),
     executionReasoningEffort: executionParameters?.reasoning_effort,
+    capabilityProfile: context.capabilityProfile,
     judgeProvider: opts.judgeProvider,
     judgeModel: opts.judgeModel,
     ...(claudeCodeSettings
@@ -858,6 +929,44 @@ export function startEvaluationModel(context: EvaluationInvocation, model: strin
       : {}),
   });
 
+  if (providers.profiledExecution && !providers.judgeEndpoint)
+    throw new Error("text-only-v1 requires a native judge endpoint");
+  const executionMetadata =
+    providers.profiledExecution && providers.judgeEndpoint
+      ? {
+          ...context.executionMetadata,
+          execution_target: providers.profiledExecution,
+          judge_endpoint_sha256:
+            "sha256:" + createHash("sha256").update(providers.judgeEndpoint).digest("hex"),
+        }
+      : context.executionMetadata;
+  const previous = context.regressionBaselineSnapshot;
+  if (previous?.prior) {
+    const scoringCriteria = context.selfTestCriterion
+      ? [...context.spec.criteria, context.selfTestCriterion]
+      : context.spec.criteria;
+    const snapshot = buildGraderSnapshot({
+      executionMetadata,
+      scoringCriteria,
+      providers,
+      judgeSamples: context.judgeSamples,
+      spec: context.spec,
+    });
+    if (
+      previous.prior.provider !== providers.providerName ||
+      previous.prior.model !== model ||
+      previous.prior.specSha256 !== specContentHash ||
+      previous.prior.graderSha256 !== hashCanonicalJson(snapshot)
+    ) {
+      throw new Error(
+        "--regression-baseline profile provider, model, evaluation spec or grader does not match",
+      );
+    }
+    assertProfiledCoverage(previous.judgments, context.spec, context.selfTestJudgment);
+  }
+  const svId = getOrCreateSkillVersion(database, skillName, skillVersion, skillContent);
+  const runId = createRun(database, svId, "full", model);
+  transitionRun(database, runId, "running");
   if (context.pacing) {
     retainRequestPacing(database, opts.db, runId, context.pacing.policy, providers);
   }
@@ -880,5 +989,5 @@ export function startEvaluationModel(context: EvaluationInvocation, model: strin
     specContentHash,
     skillSnapshotSha,
   });
-  return { modelStart, runId, costMeter, providers, correlation };
+  return { modelStart, runId, costMeter, providers, correlation, executionMetadata };
 }
