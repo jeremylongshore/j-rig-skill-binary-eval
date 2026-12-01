@@ -1,3 +1,4 @@
+import { readProfiledStatement } from "./eval-profile-baseline.js";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
@@ -181,6 +182,7 @@ export function loadRegressionBaselineSnapshot(
   judgments: JudgmentResult[];
   sha256: string;
   comparison: "criterion" | "case-and-criterion";
+  prior?: ReturnType<typeof readProfiledStatement>;
 } {
   let raw: unknown;
   let bytes: Buffer;
@@ -192,22 +194,8 @@ export function loadRegressionBaselineSnapshot(
       `--regression-baseline: could not read/parse "${path}": ${e instanceof Error ? e.message : String(e)}`,
     );
   }
-  if (profile) {
-    const envelope = raw as {
-      execution_capability_profile?: { id?: unknown; sha256?: unknown };
-      judgments?: unknown;
-    } | null;
-    const identity = envelope?.execution_capability_profile;
-    if (identity?.id !== profile.id || identity.sha256 !== profile.sha256) {
-      throw new Error(
-        "--regression-baseline requires the matching execution capability profile ID and digest",
-      );
-    }
-    raw = envelope?.judgments;
-    if (!Array.isArray(raw) || raw.length === 0) {
-      throw new Error("--regression-baseline requires nonempty profiled judgments");
-    }
-  }
+  const prior = profile ? readProfiledStatement(raw) : undefined;
+  if (prior) raw = prior.criteria;
   if (!Array.isArray(raw)) {
     throw new Error(
       `--regression-baseline: "${path}" must be a JSON array of { criterion_id, verdict }`,
@@ -249,6 +237,7 @@ export function loadRegressionBaselineSnapshot(
     judgments,
     sha256: "sha256:" + createHash("sha256").update(bytes).digest("hex"),
     comparison: profile ? "case-and-criterion" : "criterion",
+    prior,
   };
 }
 

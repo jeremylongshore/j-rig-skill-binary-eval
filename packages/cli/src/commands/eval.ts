@@ -90,7 +90,7 @@ export function registerEvalCommand(program: Command): void {
     )
     .option(
       "--regression-baseline <path>",
-      "Layer 4 (Regression protection): path to a prior run's judgments — a JSON array of " +
+      "Layer 4 (Regression protection): a prior --emit-bundle Statement file for profiled runs, or a legacy JSON array of " +
         '{ "criterion_id": string, "verdict": "yes"|"no"|"unsure" }. A criterion that passed then and ' +
         "fails now is a regression; a SACRED (regression_critical) regression BLOCKS the rollout. " +
         "Omit to skip the regression layer (reported skipped).",

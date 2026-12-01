@@ -67,24 +67,21 @@ The default single-completion request continues to use the skill body as its sys
 
 The evaluation result and statement metadata include `execution_capability_profile`
 with its ID and the SHA-256 of the exact host prefix. The grader snapshot also binds
-this identity. Compare a profiled run with prior judgments measured under the same
-profile, provider, model, and evaluation spec. Supply the measured prior metadata
-together with the prior judgments to `--regression-baseline`:
+the effective execution model and endpoint. Save a prior run's complete statement bundle,
+then supply its original bytes to the paired run.
 
-```json
-{
-  "execution_capability_profile": {
-    "id": "text-only-v1",
-    "sha256": "sha256:<digest from the measured prior result>"
-  },
-  "judgments": [{ "test_case_id": "case-1", "criterion_id": "example", "verdict": "yes" }]
-}
+```bash
+j-rig eval ./prior-skill --spec ./eval.yaml --provider openai --models fixture-model \
+  --execution-capability-profile text-only-v1 --emit-bundle prior.statements.json
+j-rig eval ./candidate-skill --spec ./eval.yaml --provider openai --models fixture-model \
+  --execution-capability-profile text-only-v1 --regression-baseline prior.statements.json
 ```
 
-Legacy arrays remain valid for the default execution context. A text-only profile
-rejects legacy arrays and mismatched profile IDs or digests before starting the model.
-For profiled comparisons, the prior and current sets of test-case and criterion pairs
-must match exactly. An invocation-wide criterion may omit its test-case ID.
+A profiled comparison requires one ground-truth rollout statement with matching profile,
+provider, model, full evaluation spec and grader snapshot. Each expected test-case and
+criterion pair must appear exactly once. The comparison records the SHA-256 of the input
+file. For an externally supplied baseline, independently verify the signature of its
+statement before importing it. The default execution context accepts legacy judgment arrays.
 MCP and Claude Code execution supply their own tool capabilities.
 
 ### Execute MCP tools during skill evaluation

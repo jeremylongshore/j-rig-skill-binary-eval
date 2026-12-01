@@ -1,3 +1,4 @@
+import { buildGraderSnapshot } from "./eval-grader-snapshot.js";
 import { TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
 import { RequestPacer, requestPacingPolicy } from "../providers/request-pacing.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -588,59 +589,104 @@ it.each([
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it("admits only a matching capability identity before reading profiled regression judgments", async () => {
+it("checks a prior rollout Statement against the measured execution scope before model I/O", async () => {
   nativeEndpoint();
   const root = directory();
   const path = join(root, "baseline.json");
-  const judgments = [{ criterion_id: "x", verdict: "yes" }];
+  const opts = options(root, {
+    provider: "openai",
+    executionCapabilityProfile: TEXT_ONLY_PROFILE.id,
+  });
   const prepare = () =>
-    prepareEvaluationInvocation(
-      skill,
-      options(root, {
-        provider: "openai",
-        executionCapabilityProfile: TEXT_ONLY_PROFILE.id,
-        regressionBaseline: path,
-      }),
-      new Command(),
-    );
-  for (const stale of [
-    judgments,
-    { execution_capability_profile: { ...TEXT_ONLY_PROFILE, sha256: "wrong" }, judgments },
-    { execution_capability_profile: { ...TEXT_ONLY_PROFILE, id: "wrong" }, judgments },
-  ]) {
-    writeFileSync(path, JSON.stringify(stale));
-    await expect(prepare()).rejects.toThrow(/matching execution capability/);
-  }
-  writeFileSync(
-    path,
-    JSON.stringify({ execution_capability_profile: TEXT_ONLY_PROFILE, judgments: [] }),
-  );
-  await expect(prepare()).rejects.toThrow(/nonempty/);
-  writeFileSync(
-    path,
-    JSON.stringify({
-      execution_capability_profile: TEXT_ONLY_PROFILE,
-      judgments: [...judgments, ...judgments],
+    prepareEvaluationInvocation(skill, { ...opts, regressionBaseline: path }, new Command());
+  const ctx = await prepareEvaluationInvocation(skill, opts, new Command());
+  const model = "fixture-model";
+  const state = startEvaluationModel(ctx, model);
+  const grader = core.hashCanonicalJson(
+    buildGraderSnapshot({
+      executionMetadata: state.executionMetadata,
+      scoringCriteria: ctx.spec.criteria,
+      providers: state.providers,
+      judgeSamples: ctx.judgeSamples,
+      spec: ctx.spec,
     }),
   );
-  await expect(prepare()).rejects.toThrow(/duplicate/);
-  const valid = JSON.stringify({ execution_capability_profile: TEXT_ONLY_PROFILE, judgments });
+  const criteria = ctx.spec.test_cases
+    .filter(core.isFunctionallyExecuted)
+    .flatMap((tc) =>
+      core
+        .selectCriteriaForTestCase(ctx.spec.criteria, tc.criteria_ids)
+        .map((c) => ({ test_case_id: tc.id, criterion_id: c.id, verdict: "yes" })),
+    );
+  const metadata = {
+    schema: "j-rig/skill-promotion/v1",
+    ground_truth: true,
+    provider: "openai",
+    model,
+    execution_capability_profile: TEXT_ONLY_PROFILE,
+    eval_spec: { profile_sha256: ctx.specContentHash },
+    selected_grader: { grader_snapshot_sha256: grader },
+    criteria,
+    total_criteria: criteria.length,
+  };
+  const prior = (overrides: Record<string, unknown> = {}) =>
+    JSON.stringify([
+      {
+        _type: "https://in-toto.io/Statement/v1",
+        predicateType: "https://evals.intentsolutions.io/gate-result/v1",
+        subject: [{ name: "j-rig:local:fixture", digest: { sha256: "a".repeat(64) } }],
+        predicate: {
+          gate_id: "j-rig:local:fixture",
+          gate_name: "rollout",
+          gate_version: "0.5.1",
+          gate_decision: "pass",
+          gate_reasons: ["verified"],
+          coverage: { dimensions_evaluated: ["functional"], dimensions_skipped: [] },
+          policy_ref: ctx.specContentHash + ":eval.yaml",
+          policy_hash: ctx.specContentHash,
+          input_hash: "sha256:" + "a".repeat(64),
+          evaluated_at: "2026-01-01T00:00:00Z",
+          runner: "j-rig@0.5.1",
+          commit_sha: "a".repeat(40),
+          metadata: { ...metadata, ...overrides },
+        },
+      },
+    ]);
+  writeFileSync(path, JSON.stringify([]));
+  await expect(prepare()).rejects.toThrow(/one reviewed/);
+  for (const [override, reason] of [
+    [
+      { execution_capability_profile: { ...TEXT_ONLY_PROFILE, sha256: "wrong" } },
+      /matching execution capability/,
+    ],
+    [{ ground_truth: false }, /complete profiled/],
+    [{ criteria: [] }, /complete profiled/],
+    [{ criteria: [criteria[0], criteria[0]], total_criteria: 2 }, /duplicate/],
+  ] as const) {
+    writeFileSync(path, prior(override));
+    await expect(prepare()).rejects.toThrow(reason);
+  }
+  for (const [override, reason] of [
+    [{ provider: "other" }, /does not match/],
+    [{ model: "other" }, /does not match/],
+    [{ selected_grader: { grader_snapshot_sha256: "sha256:" + "b".repeat(64) } }, /does not match/],
+    [{ criteria: criteria.slice(1), total_criteria: criteria.length - 1 }, /does not cover/],
+  ] as const) {
+    writeFileSync(path, prior(override));
+    const invocation = await prepare();
+    expect(() => startEvaluationModel(invocation, model)).toThrow(reason);
+  }
+  const valid = prior();
   writeFileSync(path, valid);
-  await expect(
-    prepareEvaluationInvocation(
-      skill,
-      options(root, {
-        provider: "openai",
-        regressionBaseline: path,
-      }),
-      new Command(),
-    ),
-  ).rejects.toThrow(/must be a JSON array/);
-  const context = await prepare();
-  expect(context.executionMetadata.execution_capability_profile).toEqual(TEXT_ONLY_PROFILE);
-  expect(context.regressionBaselineSnapshot?.sha256).toBe(
+  const invocation = await prepare();
+  expect(invocation.regressionBaselineSnapshot?.sha256).toBe(
     "sha256:" + createHash("sha256").update(valid).digest("hex"),
   );
+  expect(startEvaluationModel(invocation, model).executionMetadata).toEqual(
+    state.executionMetadata,
+  );
+  vi.stubEnv("LLM_BASE_URL", "http://127.0.0.1:2");
+  expect(() => startEvaluationModel(invocation, model)).toThrow(/does not match/);
   expect(fetch).not.toHaveBeenCalled();
 });
 

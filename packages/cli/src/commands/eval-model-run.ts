@@ -38,7 +38,6 @@ export async function evaluateSingleModel(
   const {
     opts,
     executionParameters,
-    executionMetadata,
     claudeCodeSettings,
     toolConfig,
     skill,
@@ -63,10 +62,8 @@ export async function evaluateSingleModel(
     costSession,
   } = context;
   let infrastructureFailureSeen = false;
-  const { modelStart, runId, costMeter, providers, correlation } = startEvaluationModel(
-    context,
-    model,
-  );
+  const { modelStart, runId, costMeter, providers, correlation, executionMetadata } =
+    startEvaluationModel(context, model);
   // Did any criterion or gate decision fail? Drives the terminal-state
   // enum on runtime.run.finished.
   let runHadFailure = false;

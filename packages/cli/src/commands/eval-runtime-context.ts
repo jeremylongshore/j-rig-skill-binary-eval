@@ -1,3 +1,6 @@
+import { assertProfiledCoverage } from "./eval-profile-baseline.js";
+import { buildGraderSnapshot } from "./eval-grader-snapshot.js";
+import { hashCanonicalJson } from "@j-rig/core";
 import { TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
 import { loadRegressionBaselineSnapshot } from "./eval-governance-phase.js";
 import { retainRequestPacing } from "./eval-pacing-evidence.js";
@@ -192,6 +195,7 @@ interface SelectedProviders {
   judge: JudgeProvider;
   /** true = real model API (ground truth); false = stub (NOT ground truth). */
   real: boolean;
+  profiledExecution?: { provider: string; model: string; endpoint_sha256: string };
   /** Short provider name recorded in evidence (`anthropic`/`deepseek`/`stub`/…). */
   providerName: string;
   /**
@@ -463,6 +467,19 @@ function selectProviders(
           judge: new OpenAICompatJudgeProvider(effectiveModel, provider),
           real: true,
           providerName: cfg.name,
+          ...(extras?.capabilityProfile
+            ? {
+                profiledExecution: {
+                  provider: cfg.name,
+                  model: effectiveModel,
+                  endpoint_sha256:
+                    "sha256:" +
+                    createHash("sha256")
+                      .update(cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions")
+                      .digest("hex"),
+                },
+              }
+            : {}),
           judgeProviderName: cfg.name,
           judgeModelId: effectiveModel,
           judgeEndpoint: `${cfg.baseUrl.replace(/\/+$/, "")}/chat/completions`,
@@ -725,6 +742,8 @@ export async function prepareEvaluationInvocation(
     spec,
     command.getOptionValueSource("models") === "cli",
   );
+  if (capabilityProfile && opts.regressionBaseline && models.length !== 1)
+    throw new Error("--regression-baseline requires one model for a profiled comparison");
   const database = openDb(opts.db);
   const skillName = skill.frontmatter.name;
   // Kernel cutover [9k5h.15]: the standard tier is open-world on optional
@@ -862,9 +881,6 @@ export function startEvaluationModel(context: EvaluationInvocation, model: strin
     skillSnapshotSha,
   } = context;
   const modelStart = Date.now();
-  const svId = getOrCreateSkillVersion(database, skillName, skillVersion, skillContent);
-  const runId = createRun(database, svId, "full", model);
-  transitionRun(database, runId, "running");
 
   // Select real vs stub providers ONCE per model so the trigger /
   // execution / judge layers all run against the same backend and the
@@ -895,6 +911,36 @@ export function startEvaluationModel(context: EvaluationInvocation, model: strin
       : {}),
   });
 
+  const executionMetadata = providers.profiledExecution
+    ? { ...context.executionMetadata, execution_target: providers.profiledExecution }
+    : context.executionMetadata;
+  const previous = context.regressionBaselineSnapshot;
+  if (previous?.prior) {
+    const scoringCriteria = context.selfTestCriterion
+      ? [...context.spec.criteria, context.selfTestCriterion]
+      : context.spec.criteria;
+    const snapshot = buildGraderSnapshot({
+      executionMetadata,
+      scoringCriteria,
+      providers,
+      judgeSamples: context.judgeSamples,
+      spec: context.spec,
+    });
+    if (
+      previous.prior.provider !== providers.providerName ||
+      previous.prior.model !== model ||
+      previous.prior.specSha256 !== specContentHash ||
+      previous.prior.graderSha256 !== hashCanonicalJson(snapshot)
+    ) {
+      throw new Error(
+        "--regression-baseline profile provider, model, evaluation spec or grader does not match",
+      );
+    }
+    assertProfiledCoverage(previous.judgments, context.spec, context.selfTestJudgment);
+  }
+  const svId = getOrCreateSkillVersion(database, skillName, skillVersion, skillContent);
+  const runId = createRun(database, svId, "full", model);
+  transitionRun(database, runId, "running");
   if (context.pacing) {
     retainRequestPacing(database, opts.db, runId, context.pacing.policy, providers);
   }
@@ -917,5 +963,5 @@ export function startEvaluationModel(context: EvaluationInvocation, model: strin
     specContentHash,
     skillSnapshotSha,
   });
-  return { modelStart, runId, costMeter, providers, correlation };
+  return { modelStart, runId, costMeter, providers, correlation, executionMetadata };
 }
