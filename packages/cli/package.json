@@ -56,7 +56,7 @@
     "CHANGELOG.md"
   ],
   "dependencies": {
-    "@intentsolutions/core": "0.11.0",
+    "@intentsolutions/core": "0.12.0",
     "@intentsolutions/refiner": "workspace:^",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@opentelemetry/api": "^1.9.1",

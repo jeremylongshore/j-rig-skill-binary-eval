@@ -180,11 +180,11 @@ criteria:
 
 ## Out of scope, and where it is tracked
 
-- The kernel eval-case schema lives in intent-eval-core. The checks above are
-  expressed through the existing open `deterministic_check` /
-  `deterministic_check_params` fields, so the kernel adapter projects them
-  unchanged. Promoting them to typed kernel assertions is filed as a bead under
-  the dn6j epic, not done here.
+- J-Rig skill profiles use `deterministic_check` and `deterministic_check_params`.
+  From kernel 0.12.0 the adapter emits the five typed trajectory classes with
+  their validated targets. J-Rig scoring metadata is recorded alongside the
+  canonical assertions in the scoring extension.
+
 - Temperature: Claude Code exposes no sampling temperature, so
   `execution_temperature` does not apply to this provider.
 - whiteglove-pdf's domain checks (receipt status, theme, the email send gate)

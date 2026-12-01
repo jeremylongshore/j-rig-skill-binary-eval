@@ -104,6 +104,41 @@ describe("adaptSkillEvalSpec", () => {
     });
   });
 
+  it.each([
+    ["tool_called", "tool-called", { tool: "Read", min_count: 2 }],
+    ["tool_not_called", "tool-not-called", { tool: "Write" }],
+    ["order_before", "order-before", { first: { tool: "Read" }, then: { tool: "Write" } }],
+    ["file_exists", "file-exists", { path: "result.json", produced: true }],
+    ["file_matches_sha_in", "file-matches-sha-in", { pattern: "result", in: "manifest" }],
+  ] as const)(
+    "projects %s as a typed assertion and preserves scoring metadata",
+    (check, kind, target) => {
+      const source = SkillEvalSpecSchema.parse(parseYaml(readFixture("valid/adapter-source.yaml")));
+      const criterion = {
+        ...source.criteria[1]!,
+        blocker: true,
+        deterministic_check: check,
+        deterministic_check_params: target,
+      };
+      const result = adaptSkillEvalSpec(
+        { ...source, criteria: [source.criteria[0], criterion] },
+        adapterOptions,
+      );
+      expect(result.canonical.assertions[1]).toEqual({ class: kind, target });
+      expect(result.lineage.criterion_mappings[1]).toMatchObject({
+        source_id: criterion.id,
+        canonical_assertion_index: 1,
+        blocker: true,
+      });
+      expect(result.canonical.scoring.extensions?.["j-rig-skill-eval"]).toMatchObject({
+        trajectory_criteria: [
+          expect.objectContaining({ id: criterion.id, blocker: true, deterministic_check: check }),
+        ],
+      });
+      expect(EvalSpecSchema.safeParse(result.canonical).success).toBe(true);
+    },
+  );
+
   it("carries headroom_ceiling into the extension only when the source declares it", () => {
     const sourceDocument = parseYaml(readFixture("valid/adapter-source.yaml")) as Record<
       string,
