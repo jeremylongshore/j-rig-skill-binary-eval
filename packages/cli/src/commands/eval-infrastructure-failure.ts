@@ -122,14 +122,17 @@ export function detectInfrastructureFailure(
  * override so existing flap reports and alerts keep matching.
  */
 export function infrastructureFailureReason(failure: EvalInfrastructureFailure): string {
+  const allFailed = failure.affected === failure.total;
   const scope =
     failure.phase === "trigger"
       ? `trigger provider failed on ${failure.affected} of ${failure.total} routing case(s); the evaluation is incomplete`
       : failure.phase === "judge"
-        ? failure.affected === failure.total
+        ? allFailed
           ? `judge provider failed on every judged criterion (${failure.affected}/${failure.total}); nothing was evaluated`
           : `judge provider failed on ${failure.affected} of ${failure.total} judged criteria; the evaluation is incomplete`
-        : `execution provider failed on ${failure.affected} of ${failure.total} test case(s); the evaluation is incomplete`;
+        : `execution provider failed on ${failure.affected} of ${failure.total} test case(s); ${
+            allFailed ? "the skill was not exercised" : "the evaluation is incomplete"
+          }`;
   return `provider_failure/${failure.phase} [${failure.provider} ${failure.category}${
     failure.retryable ? ", retryable" : ""
   }]: ${scope}: ${failure.message}`;

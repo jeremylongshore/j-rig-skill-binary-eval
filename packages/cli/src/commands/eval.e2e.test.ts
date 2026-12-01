@@ -201,10 +201,12 @@ describe(
     });
 
     /** Run the built CLI under the stub provider with extra failure switches. */
-    function evalWithFailure(env: Record<string, string>) {
+    function evalWithFailure(env: Record<string, string>, specYaml?: string) {
       const work = mkdtempSync(join(tmpdir(), "jrig-eval-infra-"));
       const bundlePath = join(work, "bundle.json");
       const dbPath = join(work, "infra.db");
+      const specPath = specYaml === undefined ? SPEC_PATH : join(work, "eval.yaml");
+      if (specYaml !== undefined) writeFileSync(specPath, specYaml);
       const r = spawnSync(
         "node",
         [
@@ -212,7 +214,7 @@ describe(
           "eval",
           SKILL_DIR,
           "--spec",
-          SPEC_PATH,
+          specPath,
           "--provider",
           "stub",
           "--models",
@@ -308,10 +310,24 @@ describe(
       }
     });
 
-    it("signs `error` when an execution call fails, and never judges the failed test case", () => {
-      const { r, work, bundlePath } = evalWithFailure({
-        J_RIG_STUB_EXECUTION_FAIL: "Gate this SKILL.md",
+    it("reports the failed functional position when a trigger-only case precedes it in the spec", () => {
+      const spec = parseYaml(readFileSync(SPEC_PATH, "utf8")) as {
+        test_cases: Array<Record<string, unknown>>;
+      };
+      const failedSpecIndex = spec.test_cases.findIndex((tc) => tc.id === "gate-in-ci");
+      expect(failedSpecIndex).toBe(1);
+      spec.test_cases.splice(failedSpecIndex, 0, {
+        id: "routing-only",
+        description: "Check routing without executing the skill",
+        tier: "adversarial",
+        prompt: "What is the time in London?",
+        trigger_expectation: "should_not_trigger",
+        criteria_ids: [],
       });
+      const { r, work, bundlePath } = evalWithFailure(
+        { J_RIG_STUB_EXECUTION_FAIL: "Gate this SKILL.md" },
+        stringifyYaml(spec),
+      );
       try {
         expect(r.status, `execution outage must exit 2:\n${r.stderr}`).toBe(2);
         const predicate = errorRow(bundlePath);
@@ -325,6 +341,7 @@ describe(
           type: "provider_failure",
           phase: "execution",
           affected: 1,
+          total: spec.test_cases.length - 1,
           failed_execution_positions: [2],
         });
         expect(JSON.parse(r.stdout).sonnet.evaluation_error).toEqual(

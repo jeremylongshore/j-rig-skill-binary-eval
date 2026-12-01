@@ -332,9 +332,9 @@ absorbs transient judge failures through the agreement vote. See
 [`000-docs/037-AT-SPEC-real-provider-failure-boundary-2026-08-02.md`](../../000-docs/037-AT-SPEC-real-provider-failure-boundary-2026-08-02.md).
 
 Execution failures include one-based `failed_execution_positions` in the order of
-the functional cases attempted in that pass. Match positions to the pinned spec
-using the functional runner’s selection rule: exclude only adversarial cases
-without expected outputs, expected artifacts, or criterion IDs. The positions
+the functional cases attempted in that pass. [`runFunctionalTests`](../core/src/execution/runner.ts)
+preserves spec order after applying [`isFunctionallyExecuted`](../core/src/schemas/test-case.ts).
+It excludes adversarial cases lacking expected output, expected artifacts, and criterion IDs. The positions
 contain no prompts, provider output, or user-defined IDs. Earlier rows can
 contain just the affected count and total.
 
