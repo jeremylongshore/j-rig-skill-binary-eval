@@ -334,6 +334,13 @@ retained as a tool-dependent boundary observation, and `--samples` of 2 or more
 absorbs transient judge failures through the agreement vote. See
 [`000-docs/037-AT-SPEC-real-provider-failure-boundary-2026-08-02.md`](../../000-docs/037-AT-SPEC-real-provider-failure-boundary-2026-08-02.md).
 
+Execution failures include one-based `failed_execution_positions` in the order of
+the functional cases attempted in that pass. Match positions to the pinned spec
+using the functional runner’s selection rule: exclude only adversarial cases
+without expected outputs, expected artifacts, or criterion IDs. The positions
+contain no prompts, provider output, or user-defined IDs. Earlier rows can
+contain just the affected count and total.
+
 A built-in `stub` provider exists for pipeline plumbing only. It is gated behind
 `J_RIG_ALLOW_STUB=1` and its results are **not** ground truth.
 
