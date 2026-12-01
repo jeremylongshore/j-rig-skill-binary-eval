@@ -125,11 +125,12 @@ describe("detectInfrastructureFailure", () => {
       retryable: false,
       affected: 2,
       total: 3,
+      failed_execution_positions: [1, 3],
       message: "Insufficient Balance",
     });
     expect(infrastructureFailureReason(failure!)).toBe(
       "provider_failure/execution [deepseek rate_limit]: execution provider failed on 2 of 3 " +
-        "test case(s); the skill was not exercised: Insufficient Balance",
+        "test case(s); the evaluation is incomplete: Insufficient Balance",
     );
   });
 
