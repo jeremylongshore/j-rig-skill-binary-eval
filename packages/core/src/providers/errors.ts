@@ -27,6 +27,8 @@ export type ProviderErrorCategory =
   | "model_not_found" // requested model name unknown to the provider
   | "content_policy_refusal" // upstream provider blocked the request pre-completion
   | "network_timeout" // socket / connection / read timeout
+  | "network_failure" // fetch rejected without a response; delivery is uncertain
+  | "output_token_limit" // completion hit its length ceiling before emitting usable output
   | "schema_violation" // provider returned response that did not match request schema
   | "unknown"; // last-resort; the adapter SHOULD avoid this
 
@@ -79,6 +81,8 @@ function defaultRetryableFor(c: ProviderErrorCategory): boolean {
     case "authentication":
     case "model_not_found":
     case "content_policy_refusal":
+    case "output_token_limit":
+    case "network_failure":
     case "schema_violation":
     case "unknown":
       return false;

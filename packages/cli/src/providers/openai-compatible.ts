@@ -402,7 +402,8 @@ function errorForThrow(name: string, err: unknown): ProviderError {
     });
   }
   return new ProviderError({
-    category: "unknown",
+    category:
+      err instanceof TypeError && err.message === "fetch failed" ? "network_failure" : "unknown",
     providerName: name,
     message: err instanceof Error ? err.message : String(err),
     originalError: err,
@@ -839,11 +840,14 @@ export class OpenAICompatExecutionProvider implements ExecutionProvider {
       // reasoning and/or a long answer) before any content was emitted — a
       // truncation, not a real empty skill output.
       if (result.text.trim() === "" && result.finishReason === "length") {
-        throw new Error(
-          `functional execution returned empty output truncated at max_tokens ` +
+        throw new ProviderError({
+          category: "output_token_limit",
+          providerName: this.#provider.name,
+          message:
+            `functional execution returned empty output truncated at max_tokens ` +
             `(finish_reason=length) for model '${model}': the token budget was exhausted ` +
-            `before any content was emitted (common on reasoning models). Raise maxTokens.`,
-        );
+            `before any content was emitted.`,
+        });
       }
       return { text: result.text, artifacts: [], tool_calls: 0, meta };
     } finally {

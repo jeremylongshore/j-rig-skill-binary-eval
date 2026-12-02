@@ -252,6 +252,61 @@ describe(
       return predicate;
     }
 
+    it.each(["output_token_limit", "network_failure"])(
+      "emits a failed MiniMax evaluation with the %s category",
+      (category) => {
+        const work = mkdtempSync(join(tmpdir(), "jrig-minimax-error-"));
+        try {
+          const bundlePath = join(work, "bundle.json");
+          const mockPath = join(work, "fetch.mjs");
+          writeFileSync(
+            mockPath,
+            category === "network_failure"
+              ? 'globalThis.fetch = async () => { throw new TypeError("fetch failed"); };'
+              : 'globalThis.fetch = async () => Response.json({choices:[{finish_reason:"length",message:{content:""}}]});',
+          );
+          const r = spawnSync(
+            "node",
+            [
+              "--import",
+              mockPath,
+              CLI_PATH,
+              "eval",
+              SKILL_DIR,
+              "--spec",
+              SPEC_PATH,
+              "--provider",
+              "minimax",
+              "--models",
+              "MiniMax-M3",
+              "--no-trigger",
+              "--db",
+              join(work, "eval.db"),
+              "--emit-bundle",
+              bundlePath,
+              "--json",
+            ],
+            { encoding: "utf8", env: { ...process.env, MINIMAX_API_KEY: "fixture-key" } },
+          );
+          expect(r.status, r.stderr).toBe(2);
+          const row = errorRow(bundlePath);
+          expect(row.gate_decision).toBe("error");
+          expect(row.metadata.error_detail).toMatchObject({
+            provider: "minimax",
+            phase: "execution",
+            category,
+            retryable: false,
+          });
+          expect(row.gate_reasons[0]).toContain(`[minimax ${category}]`);
+          expect(JSON.parse(r.stdout)["MiniMax-M3"].evaluation_error).toEqual(
+            row.metadata.error_detail,
+          );
+        } finally {
+          rmSync(work, { recursive: true, force: true });
+        }
+      },
+    );
+
     it("signs `error` for a PARTIAL judge outage: one dead criterion makes the evaluation incomplete", () => {
       // Only `mentions-ship-decision` matches; the other judge criteria stay healthy.
       const { r, work, bundlePath, dbPath } = evalWithFailure({

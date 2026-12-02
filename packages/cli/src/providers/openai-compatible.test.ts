@@ -765,6 +765,16 @@ describe("RealOpenAICompatProvider — streaming, batch, normalization", () => {
     ).rejects.toMatchObject({ category: "network_timeout" });
   });
 
+  it("keeps unrelated transport TypeErrors uncategorized", async () => {
+    const transport: Transport = async () => {
+      throw new TypeError("unexpected fixture input");
+    };
+    const provider = new RealOpenAICompatProvider({ apiKey: KEY, baseUrl: BASE, transport });
+    await expect(
+      provider.complete({ model: "m", messages: [{ role: "user", content: "x" }] }),
+    ).rejects.toMatchObject({ category: "unknown", retryable: false });
+  });
+
   it("throws when the response carries no choices", async () => {
     const { transport } = fakeTransport({ status: 200, json: { choices: [] } });
     const provider = new RealOpenAICompatProvider({ apiKey: KEY, baseUrl: BASE, transport });
