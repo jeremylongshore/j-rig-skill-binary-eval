@@ -56,7 +56,7 @@ export interface TransportResponse {
  * those are returned with their status so the adapter can map them to the
  * unified `ProviderError` taxonomy. It MAY throw only for transport-layer
  * failures (DNS, socket, abort), which adapters translate to
- * `network_timeout`/`unknown`.
+ * a provider failure category.
  */
 export type Transport = (req: TransportRequest) => Promise<TransportResponse>;
 

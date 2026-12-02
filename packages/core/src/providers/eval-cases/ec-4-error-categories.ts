@@ -91,6 +91,8 @@ async function runOne(
     content_policy_refusal: "skipped",
     network_timeout: "skipped",
     schema_violation: "skipped",
+    network_failure: "skipped",
+    output_token_limit: "skipped",
     unknown: "skipped",
   };
 
