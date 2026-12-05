@@ -23,7 +23,11 @@
     "typecheck": "tsc --noEmit"
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE",
+    "NOTICE",
+    "CHANGELOG.md",
+    "THIRD_PARTY_LICENSES.txt"
   ],
   "repository": {
     "type": "git",

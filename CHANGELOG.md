@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased — rollout-gate 2.3.0
+## Rollout gate — 2.3.0 — 2026-12-05
+
+### Added
 
 - Add `descriptive_metadata_gates` to trusted rollout policy. Exact enrolled
   gate IDs can use descriptive provider and ground-truth metadata while retaining
