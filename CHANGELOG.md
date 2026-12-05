@@ -4,7 +4,7 @@
 
 - Add `descriptive_metadata_gates` to trusted rollout policy. Exact enrolled
   gate IDs can use descriptive provider and ground-truth metadata while retaining
-  every decision and evidence validation check. The default list is empty.
+  all bundle and row validation and the remaining rollout policy checks. The default list is empty.
 
 ## Unreleased — skill compliance pilot
 

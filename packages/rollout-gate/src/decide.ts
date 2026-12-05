@@ -135,7 +135,7 @@ export interface DecideResult {
  *   - zero advisory rows when `advisory_blocks` is set
  *   - zero unknown-gate rows when `allow_unknown_gates` is false
  *   - outside descriptive_metadata_gates, zero rows from a `forbid_providers` provider (`stub` by default)
- *   - zero rows declaring `ground_truth: false` when `require_ground_truth`
+ *   - outside that list, zero rows declaring `ground_truth: false` when `require_ground_truth`
  * Anything else blocks, with every contributing reason listed.
  */
 export function decide(bundle: unknown, policy: RolloutPolicyInput): DecideResult {
