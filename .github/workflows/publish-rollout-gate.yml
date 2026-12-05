@@ -70,10 +70,6 @@ jobs:
       - name: Verify the artifact is self-contained
         # The published bundle must not import the PRIVATE @j-rig/core package.
         run: |
-          node --input-type=module -e '
-            import { decide } from "./packages/rollout-gate/dist/index.js";
-            if (decide([], { required_gates: [] }).decision !== "block") process.exit(1);
-          '
           if grep -q 'from "@j-rig/core"' packages/rollout-gate/dist/index.js; then
             echo "dist/index.js still imports @j-rig/core — bundling regressed" >&2
             exit 1
@@ -82,6 +78,9 @@ jobs:
             echo "dist/index.d.ts still imports @j-rig/core types — dts resolve regressed" >&2
             exit 1
           fi
+
+      - name: Test packed rollout-gate as an isolated consumer
+        run: bash scripts/test-rollout-package.sh
 
       - name: Publish with provenance
         working-directory: packages/rollout-gate
