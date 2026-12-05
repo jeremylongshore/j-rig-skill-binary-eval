@@ -8,6 +8,7 @@ export {
   decide,
   parseBundle,
   type Decision,
+  type GateResult,
   type DecideResult,
   type EvaluatedRequiredGate,
   type EvaluatedRow,
@@ -26,4 +27,4 @@ export {
 
 // Convenience re-exports so consumers can type bundle rows without a direct
 // @j-rig/core dependency.
-export type { EvidenceStatement, GateResult } from "@j-rig/core";
+export type { EvidenceStatement } from "@j-rig/core";

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — rollout-gate 2.3.0
+
+- Add `descriptive_metadata_gates` to trusted rollout policy. Exact enrolled
+  gate IDs can use descriptive provider and ground-truth metadata while retaining
+  every decision and evidence validation check. The default list is empty.
+
 ## Unreleased — skill compliance pilot
 
 ### Added

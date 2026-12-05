@@ -9,16 +9,19 @@
  *   - missing required gate → block
  *   - required gate present but not passing → block
  *   - forbidden decision (`fail` / `error` by default) anywhere → block
- *   - row from a forbidden provider (`stub` by default) → block
- *   - row declaring `ground_truth: false` (unless require_ground_truth=false) → block
+ *   - for gates outside descriptive_metadata_gates: row from a forbidden provider (`stub` by default) → block
+ *   - for gates outside that list: row declaring `ground_truth: false` (unless require_ground_truth=false) → block
  *   - invalid policy → block
  *
  * Row validation reuses `@j-rig/core`'s `EvidenceStatementSchema` (which is
  * the kernel `@intentsolutions/core` gate-result/v1 statement schema plus
  * j-rig's secondary cross-field invariants). No schema is re-declared here.
  */
-import { EvidenceStatementSchema, type EvidenceStatement, type GateResult } from "@j-rig/core";
-import { RolloutPolicySchema, type RolloutPolicy, type RolloutPolicyInput } from "./policy.js";
+import { EvidenceStatementSchema, type EvidenceStatement } from "@j-rig/core";
+import { RolloutPolicySchema, type RolloutPolicyInput } from "./policy.js";
+
+/** Gate decisions already validated by the kernel-backed statement schema. */
+export type GateResult = EvidenceStatement["predicate"]["gate_decision"];
 
 // ── Bundle parsing (in-memory wire forms) ───────────────────────────────────
 
@@ -131,7 +134,7 @@ export interface DecideResult {
  *   - zero rows with a forbidden decision (`fail` + `error` by default)
  *   - zero advisory rows when `advisory_blocks` is set
  *   - zero unknown-gate rows when `allow_unknown_gates` is false
- *   - zero rows from a `forbid_providers` provider (`stub` by default)
+ *   - outside descriptive_metadata_gates, zero rows from a `forbid_providers` provider (`stub` by default)
  *   - zero rows declaring `ground_truth: false` when `require_ground_truth`
  * Anything else blocks, with every contributing reason listed.
  */
@@ -152,7 +155,7 @@ export function decide(bundle: unknown, policy: RolloutPolicyInput): DecideResul
       evaluated: { required_gates: [], rows: [] },
     };
   }
-  const resolved: RolloutPolicy = policyCheck.data;
+  const resolved = policyCheck.data;
 
   const parsed = parseBundle(bundle);
   if (parsed.form === "malformed") {
@@ -177,6 +180,8 @@ export function decide(bundle: unknown, policy: RolloutPolicyInput): DecideResul
   }));
   const forbidden: ReadonlySet<string> = new Set(resolved.forbid_decisions);
   const forbiddenProviders: ReadonlySet<string> = new Set(resolved.forbid_providers);
+
+  const descriptiveMetadataGates = new Set(resolved.descriptive_metadata_gates);
 
   // Per-row evaluation.
   for (const row of parsed.rows) {
@@ -211,7 +216,9 @@ export function decide(bundle: unknown, policy: RolloutPolicyInput): DecideResul
     }
     // Stub discipline (STUB-PROVIDERS.md § 3): a verdict from a placeholder
     // provider is not evidence, whatever gate_decision it carries.
-    const metadata = row.statement.predicate.metadata;
+    const metadata = descriptiveMetadataGates.has(gateId)
+      ? undefined
+      : row.statement.predicate.metadata;
     const provider = metadata?.["provider"];
     if (typeof provider === "string" && forbiddenProviders.has(provider)) {
       rowReasons.push(

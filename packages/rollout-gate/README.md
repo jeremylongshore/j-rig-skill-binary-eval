@@ -21,6 +21,7 @@ const policy = parsePolicy({
   forbid_decisions: ["fail", "error"],    // default: both
   advisory_blocks: false,                 // default: false
   allow_unknown_gates: true,              // default: true
+  descriptive_metadata_gates: [],          // exact gate IDs only; default: []
   forbid_providers: ["stub"],             // default: ["stub"]; [] turns it off
   require_ground_truth: true,             // default: true
 });
@@ -63,8 +64,15 @@ The two stub-discipline checks implement `STUB-PROVIDERS.md` § 3 (consumers
 MUST refuse stub-mode rows). A row that declares neither `metadata.provider` nor
 `metadata.ground_truth`, such as a deterministic static gate, is not affected.
 A non-string provider or a non-boolean `ground_truth` is not treated as a
-marker. Allowing stub rows takes both `forbid_providers: []` and
+marker. Disabling both metadata checks globally takes both `forbid_providers: []` and
 `require_ground_truth: false`, which keeps the opt-out visible in the policy.
+
+For a gate whose producer uses these metadata keys descriptively, add its exact
+`predicate.gate_id` to `descriptive_metadata_gates` in trusted consumer configuration.
+For example, `["audit:ci:inventory"]` exempts only that ID from the provider and
+ground-truth checks. Every other row retains the configured metadata rules.
+Required passes, forbidden decisions, unknown gates, advisory handling and row
+validation still apply to the enrolled gate. Wildcards are invalid in this list.
 
 `parsePolicy()` throws on garbage instead — callers must not fall back to a
 default policy on parse failure.

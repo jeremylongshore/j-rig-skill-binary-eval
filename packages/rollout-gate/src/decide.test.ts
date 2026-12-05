@@ -332,3 +332,45 @@ describe("decide — stub-provider discipline (STUB-PROVIDERS.md § 3)", () => {
     expect(result.decision).toBe("allow");
   });
 });
+
+describe("exact-gate descriptive metadata", () => {
+  const enrolled = "audit:ci:scan";
+  const metadata = { provider: "stub", ground_truth: false };
+  const row = (gateId: string) => makeStatement({ gateId, metadata });
+  const policy = { required_gates: [enrolled], descriptive_metadata_gates: [enrolled] };
+
+  it("skips only the enrolled gate's two metadata checks", () => {
+    expect(decide([row(enrolled)], policy).decision).toBe("allow");
+    expect(decide([row(enrolled)], { required_gates: [enrolled] }).decision).toBe("block");
+    const clean = Array.from({ length: 128 }, (_, i) =>
+      makeStatement({ gateId: `audit:ci:scan.${i}` }),
+    );
+    const mixed = [row(enrolled), ...clean, row("audit:ci:scan.128")];
+    const result = decide(mixed, policy);
+    expect(result.decision).toBe("block");
+    expect(result.reasons).toHaveLength(2);
+    expect(result.reasons.every((reason) => reason.includes("audit:ci:scan.128"))).toBe(true);
+  });
+
+  it("retains required, forbidden, unknown, advisory and schema checks", () => {
+    const clean = makeStatement({ gateId: enrolled });
+    expect(decide([clean], { ...policy, required_gates: ["other:ci:gate"] }).decision).toBe(
+      "block",
+    );
+    expect(
+      decide([clean, row("audit:ci:extra")], {
+        ...policy,
+        descriptive_metadata_gates: [enrolled, "audit:ci:extra"],
+        allow_unknown_gates: false,
+      }).decision,
+    ).toBe("block");
+    for (const decision of ["fail", "error", "advisory"] as const) {
+      const bad = makeStatement({ gateId: enrolled, decision, metadata });
+      expect(decide([clean, bad], policy).decision).toBe("block");
+      expect(decide([bad], { ...policy, required_gates: [], advisory_blocks: true }).decision).toBe(
+        "block",
+      );
+    }
+    expect(decide([{ ...clean, subject: [] }], policy).decision).toBe("block");
+  });
+});
