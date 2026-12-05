@@ -1,15 +1,39 @@
 import { describe, it, expect } from "vitest";
-import { parsePolicy, RolloutPolicySchema } from "./policy.js";
+import { parsePolicy, RolloutPolicySchema, type RolloutPolicy } from "./policy.js";
 
 describe("parsePolicy", () => {
   it("accepts a minimal policy and applies fail-closed defaults", () => {
     const policy = parsePolicy({ required_gates: ["audit-harness:ci:escape-scan"] });
     expect(policy.required_gates).toEqual(["audit-harness:ci:escape-scan"]);
     expect(policy.forbid_decisions).toEqual(["fail", "error"]);
+    expect(policy.descriptive_metadata_gates).toEqual([]);
     expect(policy.advisory_blocks).toBe(false);
     expect(policy.allow_unknown_gates).toBe(true);
     expect(policy.forbid_providers).toEqual(["stub"]);
     expect(policy.require_ground_truth).toBe(true);
+  });
+
+  it("preserves existing fully annotated policy literals", () => {
+    const legacy: RolloutPolicy = {
+      required_gates: [],
+      forbid_decisions: ["fail", "error"],
+      advisory_blocks: false,
+      allow_unknown_gates: true,
+      forbid_providers: ["stub"],
+      require_ground_truth: true,
+    };
+    expect(parsePolicy(legacy).descriptive_metadata_gates).toEqual([]);
+  });
+
+  it("accepts only exact kernel subject names for descriptive metadata", () => {
+    const input = { required_gates: ["audit:ci:*"] };
+    const gate = "audit:ci:scan.v2";
+    expect(
+      parsePolicy({ ...input, descriptive_metadata_gates: [gate] }).descriptive_metadata_gates,
+    ).toEqual([gate]);
+    for (const invalid of ["audit:ci:*", "audit:ci:", "audit:bad:scan", " audit:ci:scan", "", 3]) {
+      expect(() => parsePolicy({ ...input, descriptive_metadata_gates: [invalid] })).toThrow();
+    }
   });
 
   it("accepts the stub-discipline knobs", () => {

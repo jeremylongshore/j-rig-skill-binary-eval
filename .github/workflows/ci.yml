@@ -89,6 +89,9 @@ jobs:
       - name: Build
         run: pnpm run build
 
+      - name: Test packed rollout-gate as an isolated consumer
+        run: bash scripts/test-rollout-package.sh
+
       - name: Typecheck
         run: pnpm run typecheck
 

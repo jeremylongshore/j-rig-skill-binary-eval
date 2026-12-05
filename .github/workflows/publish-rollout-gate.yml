@@ -79,6 +79,9 @@ jobs:
             exit 1
           fi
 
+      - name: Test packed rollout-gate as an isolated consumer
+        run: bash scripts/test-rollout-package.sh
+
       - name: Publish with provenance
         working-directory: packages/rollout-gate
         env:

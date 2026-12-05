@@ -8,6 +8,7 @@
  * declare `ground_truth: false`, block unless the policy explicitly opts out
  * (STUB-PROVIDERS.md § 3: consumers MUST refuse stub-mode rows).
  */
+import { SubjectSchema } from "@j-rig/core";
 import { z } from "zod";
 
 /** Decisions that a policy may forbid anywhere in the bundle. */
@@ -23,6 +24,8 @@ export const RolloutPolicySchema = z
      * else matches literally against the row's `predicate.gate_id`.
      */
     required_gates: z.array(z.string().min(1)),
+    /** Exact gate-result IDs whose provider and ground_truth metadata are descriptive. */
+    descriptive_metadata_gates: z.array(SubjectSchema.shape.name).default([]),
     /**
      * Decisions that block the rollout wherever they appear in the bundle.
      * Default: both `fail` and `error` (fail closed).
@@ -52,8 +55,10 @@ export const RolloutPolicySchema = z
   })
   .strict();
 
-/** Fully-resolved policy (defaults applied). */
-export type RolloutPolicy = z.infer<typeof RolloutPolicySchema>;
+type ResolvedPolicy = z.output<typeof RolloutPolicySchema>;
+/** Keeps existing typed policy literals valid while accepting exact IDs as plain strings. */
+export type RolloutPolicy = Omit<ResolvedPolicy, "descriptive_metadata_gates"> &
+  Pick<RolloutPolicyInput, "descriptive_metadata_gates">;
 /** Accepted input shape (optional knobs may be omitted). */
 export type RolloutPolicyInput = z.input<typeof RolloutPolicySchema>;
 
@@ -62,6 +67,6 @@ export type RolloutPolicyInput = z.input<typeof RolloutPolicySchema>;
  * garbage — callers MUST NOT fall back to a default policy on failure
  * (fail closed).
  */
-export function parsePolicy(json: unknown): RolloutPolicy {
+export function parsePolicy(json: unknown): ResolvedPolicy {
   return RolloutPolicySchema.parse(json);
 }

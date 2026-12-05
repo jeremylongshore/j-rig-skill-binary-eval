@@ -79,9 +79,17 @@ The banner is emitted exactly once per process via a module-scoped flag (subsequ
 
 ### 3. CI gates must refuse stub-mode artifacts
 
-`j-rig eval --emit-bundle` emits Evidence Bundle rows for downstream consumption (e.g., by `intent-rollout-gate`). Every row carries the provider marker in the free-form predicate metadata: `predicate.metadata.provider` (the provider name, `"stub"` in stub mode) and `predicate.metadata.ground_truth` (`false` in stub mode). Consumers MUST refuse rows that declare a stub provider or `ground_truth: false`; a rollout-gate that ships a skill on stub evidence is the failure mode the discipline exists to prevent.
+`j-rig eval --emit-bundle` emits Evidence Bundle rows for downstream consumption (e.g., by `intent-rollout-gate`). Every row carries the provider marker in the free-form predicate metadata: `predicate.metadata.provider` (the provider name, `"stub"` in stub mode) and `predicate.metadata.ground_truth` (`false` in stub mode). Consumers MUST refuse J-Rig execution evidence marked with a stub provider or `ground_truth: false`. Those fields describe how J-Rig produced the verdict. A trusted consumer may separately identify gate IDs from other producer contracts where the same fields describe the subject of a check. The authenticated-input exception below applies only to those explicitly enrolled IDs.
 
-The decision library enforces this: `@intentsolutions/rollout-gate` blocks any row that declares a `predicate.metadata.provider` listed in the policy's `forbid_providers` (default `["stub"]`), or that declares `predicate.metadata.ground_truth: false` while `require_ground_truth` is on (the default). A row that declares neither field, such as a deterministic static gate, is not affected, so the check relies on producers marking their rows; j-rig's `eval` does. The nightly roster's `ci/emit-evidence` refuses the same markers before signing.
+With the default descriptive-metadata list empty, `@intentsolutions/rollout-gate` blocks any row that declares a `predicate.metadata.provider` listed in the policy's `forbid_providers` (default `["stub"]`), or that declares `predicate.metadata.ground_truth: false` while `require_ground_truth` is on (the default). A row that declares neither field, such as a deterministic static gate, is not affected, so the check relies on producers marking their rows; j-rig's `eval` does. The nightly roster's `ci/emit-evidence` refuses the same markers before signing.
+
+For a producer that uses these metadata keys only to describe its subject, the
+rollout library supports `descriptive_metadata_gates` in trusted policy. Enroll
+an exact gate ID only when its trusted producers agree on those semantics.
+This library cannot determine signer ownership. The consumer must authenticate and constrain the producers allowed to emit the ID before enrollment. Every signer authorized to emit that ID receives the same treatment. Leave
+behavioral gates that report stub execution or synthetic scoring unenrolled.
+Only `decideAuthenticated` accepts this enrollment. Raw `decide` blocks any
+policy with a nonempty enrollment.
 
 ### 4. Backward-compat carve-out
 
