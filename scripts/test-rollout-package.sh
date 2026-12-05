@@ -14,7 +14,7 @@ export npm_config_update_notifier=false
 (cd "$package" && pnpm pack --pack-destination "$work/archives" >/dev/null)
 # Pack exactly the Zod version resolved by the frozen workspace install. An
 # empty npm cache plus --offline prevents registry or workspace fallback.
-tar -czf "$work/archives/zod.tgz" --transform='s#^\.#package#' \
+tar --hard-dereference -czf "$work/archives/zod.tgz" --transform='s#^\.#package#' \
   -C "$package/node_modules/zod" .
 
 cd "$work/client"
