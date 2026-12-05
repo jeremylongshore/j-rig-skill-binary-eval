@@ -14,13 +14,13 @@ export npm_config_update_notifier=false
 (cd "$package" && pnpm pack --pack-destination "$work/archives" >/dev/null)
 # Pack exactly the Zod version resolved by the frozen workspace install. An
 # empty npm cache plus --offline prevents registry or workspace fallback.
-npm pack --offline --ignore-scripts --silent --pack-destination "$work/archives" \
-  "$(realpath "$package/node_modules/zod")" >/dev/null
+tar -czf "$work/archives/zod.tgz" --transform='s#^\.#package#' \
+  -C "$package/node_modules/zod" .
 
 cd "$work/client"
 printf '%s\n' '{"name":"rollout-package-consumer","private":true,"type":"module"}' > package.json
 npm install --offline --ignore-scripts --no-audit --no-fund --no-package-lock \
-  "$work"/archives/intentsolutions-rollout-gate-*.tgz "$work"/archives/zod-*.tgz
+  "$work"/archives/intentsolutions-rollout-gate-*.tgz "$work/archives/zod.tgz"
 
 cat > consumer.ts <<'TS'
 import {
