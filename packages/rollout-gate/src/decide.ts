@@ -139,6 +139,24 @@ export interface DecideResult {
  * Anything else blocks, with every contributing reason listed.
  */
 export function decide(bundle: unknown, policy: RolloutPolicyInput): DecideResult {
+  return evaluatePolicy(bundle, policy, "raw");
+}
+
+/**
+ * Evaluate rows authenticated by a trusted caller. The caller must verify each
+ * signature, bind the signed subject to the gate ID and input digest, and
+ * authorize the signer for every enrolled ID. This function evaluates policy
+ * only. A claim inside a row cannot select this entrypoint.
+ */
+export function decideAuthenticated(bundle: unknown, policy: RolloutPolicyInput): DecideResult {
+  return evaluatePolicy(bundle, policy, "authenticated");
+}
+
+function evaluatePolicy(
+  bundle: unknown,
+  policy: RolloutPolicyInput,
+  evidenceSource: "raw" | "authenticated",
+): DecideResult {
   const reasons: string[] = [];
   const evaluatedRows: EvaluatedRow[] = [];
   const evaluatedRequired: EvaluatedRequiredGate[] = [];
@@ -156,6 +174,13 @@ export function decide(bundle: unknown, policy: RolloutPolicyInput): DecideResul
     };
   }
   const resolved = policyCheck.data;
+  if (evidenceSource === "raw" && resolved.descriptive_metadata_gates.length > 0) {
+    return {
+      decision: "block",
+      reasons: ["descriptive_metadata_gates requires caller-authenticated evidence"],
+      evaluated: { required_gates: [], rows: [] },
+    };
+  }
 
   const parsed = parseBundle(bundle);
   if (parsed.form === "malformed") {

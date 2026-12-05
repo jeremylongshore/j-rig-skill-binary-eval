@@ -74,6 +74,12 @@ ground-truth checks. Every other row retains the configured metadata rules.
 Required passes, forbidden decisions, unknown gates, advisory handling and row
 validation still apply to the enrolled gate. Wildcards are invalid in this list.
 
+The raw `decide(bundle, policy)` entrypoint blocks any policy with a nonempty
+enrollment. A trusted consumer may call `decideAuthenticated(bundle, policy)`
+after verifying every signature and its subject binding and authorizing the
+signer for the enrolled IDs. This entrypoint evaluates already verified rows.
+Neither a signed field nor an unsigned wrapper can opt itself in.
+
 `parsePolicy()` throws on garbage instead — callers must not fall back to a
 default policy on parse failure.
 

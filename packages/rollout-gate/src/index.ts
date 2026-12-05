@@ -6,6 +6,7 @@
  */
 export {
   decide,
+  decideAuthenticated,
   parseBundle,
   type Decision,
   type GateResult,

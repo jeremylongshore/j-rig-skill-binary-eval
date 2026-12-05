@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { PREDICATE_URI, STATEMENT_TYPE, type GateResult } from "@j-rig/core";
-import { decide, parseBundle } from "./index.js";
+import { decide, decideAuthenticated, parseBundle } from "./index.js";
 import type { RolloutPolicyInput } from "./policy.js";
 
 const SHA = "abc1234567890abcdef1234567890abcdef1234567890abcdef1234567890abc";
@@ -339,14 +339,39 @@ describe("exact-gate descriptive metadata", () => {
   const row = (gateId: string) => makeStatement({ gateId, metadata });
   const policy = { required_gates: [enrolled], descriptive_metadata_gates: [enrolled] };
 
+  it("blocks enrollment on the raw entrypoint even when a row claims authentication", () => {
+    const selfDeclared = makeStatement({
+      gateId: enrolled,
+      metadata: { ...metadata, authenticated: true, verified: true },
+    });
+    for (const input of [
+      [selfDeclared],
+      [makeStatement({ gateId: enrolled })],
+      { rows: [selfDeclared], verified: true },
+    ]) {
+      expect(decide(input, policy)).toMatchObject({
+        decision: "block",
+        reasons: ["descriptive_metadata_gates requires caller-authenticated evidence"],
+      });
+    }
+    expect(
+      decide([makeStatement({ gateId: enrolled })], {
+        required_gates: [enrolled],
+        descriptive_metadata_gates: [],
+      }).decision,
+    ).toBe("allow");
+  });
+
   it("skips only the enrolled gate's two metadata checks", () => {
-    expect(decide([row(enrolled)], policy).decision).toBe("allow");
-    expect(decide([row(enrolled)], { required_gates: [enrolled] }).decision).toBe("block");
+    expect(decideAuthenticated([row(enrolled)], policy).decision).toBe("allow");
+    expect(decideAuthenticated([row(enrolled)], { required_gates: [enrolled] }).decision).toBe(
+      "block",
+    );
     const clean = Array.from({ length: 128 }, (_, i) =>
       makeStatement({ gateId: `audit:ci:scan.${i}` }),
     );
     const mixed = [row(enrolled), ...clean, row("audit:ci:scan.128")];
-    const result = decide(mixed, policy);
+    const result = decideAuthenticated(mixed, policy);
     expect(result.decision).toBe("block");
     expect(result.reasons).toHaveLength(2);
     expect(result.reasons.every((reason) => reason.includes("audit:ci:scan.128"))).toBe(true);
@@ -354,11 +379,11 @@ describe("exact-gate descriptive metadata", () => {
 
   it("retains required, forbidden, unknown, advisory and schema checks", () => {
     const clean = makeStatement({ gateId: enrolled });
-    expect(decide([clean], { ...policy, required_gates: ["other:ci:gate"] }).decision).toBe(
-      "block",
-    );
     expect(
-      decide([clean, row("audit:ci:extra")], {
+      decideAuthenticated([clean], { ...policy, required_gates: ["other:ci:gate"] }).decision,
+    ).toBe("block");
+    expect(
+      decideAuthenticated([clean, row("audit:ci:extra")], {
         ...policy,
         descriptive_metadata_gates: [enrolled, "audit:ci:extra"],
         allow_unknown_gates: false,
@@ -366,11 +391,12 @@ describe("exact-gate descriptive metadata", () => {
     ).toBe("block");
     for (const decision of ["fail", "error", "advisory"] as const) {
       const bad = makeStatement({ gateId: enrolled, decision, metadata });
-      expect(decide([clean, bad], policy).decision).toBe("block");
-      expect(decide([bad], { ...policy, required_gates: [], advisory_blocks: true }).decision).toBe(
-        "block",
-      );
+      expect(decideAuthenticated([clean, bad], policy).decision).toBe("block");
+      expect(
+        decideAuthenticated([bad], { ...policy, required_gates: [], advisory_blocks: true })
+          .decision,
+      ).toBe("block");
     }
-    expect(decide([{ ...clean, subject: [] }], policy).decision).toBe("block");
+    expect(decideAuthenticated([{ ...clean, subject: [] }], policy).decision).toBe("block");
   });
 });
