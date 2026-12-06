@@ -2,6 +2,34 @@
 
 ## [Unreleased]
 
+### Added
+
+- `j-rig import-evals` imports authored test cases with their assertions.
+  `j-rig judge-replay` compares fixed outputs against reviewed labels, plans
+  without provider calls by default, and supports explicit bounded execution
+  including Cloudflare. See #450, #453 and #454.
+- `eval --judge-requests-per-minute` paces native requests and retains pacing
+  evidence. The opt-in `--execution-capability-profile text-only-v1` binds the
+  execution context to evidence and requires matching prior evidence for
+  profiled regression comparisons. See #452 and #480.
+
+### Fixed
+
+- `j-rig validate` detects contracts from the parsed top-level
+  `contract_version` field. A comment or nested field no longer selects the
+  contract validator. See #443.
+
+- Bind regression baselines to the actual bytes parsed, and reject duplicate
+  profile IDs before evaluation. Partial execution diagnostics identify failed
+  case positions after functional filtering. Total outages retain the existing
+  diagnostic. Output-limit failures and fetch failures are distinguished.
+  See #447, #449, #479, #481 and #486.
+- Capture subscription execution attempts and settled usage on failure. Cost
+  reports retain known subtotals and the count of calls with unknown usage.
+  See #407 and #408.
+
+### Changed
+
 - Connect optimize failure analysis to stored Refiner experiments with explicit target mapping and source validation. Refs `bd_000-projects-214c.17` / #401.
 
 ## [0.5.1] - 2026-10-19

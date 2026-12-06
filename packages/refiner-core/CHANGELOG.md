@@ -11,10 +11,19 @@
 
 ### Added
 
+- Export the `evaluation-usage/v1` contract for ordered per-call measurements
+  and unknown usage, and the cost policy and ledger contracts for durable
+  reservations and settlement. See #406, #407 and #410.
+
 - Declared-capability sampling completeness via `capabilityCoverage` and the
   optional `evaluateEvalSet` capability manifest. Detects missing strata and
   unmet sample requirements independently of legacy entropy. Existing eval-set
   content hashes and the legacy coverage result remain unchanged.
+
+### Changed
+
+- Align the consumed kernel version used for baseline supersession with the
+  pinned `@intentsolutions/core` 0.12.0. See #476.
 
 ### Fixed
 
