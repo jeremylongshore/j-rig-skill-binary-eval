@@ -9,6 +9,30 @@
   all bundle and row validation and the remaining rollout policy checks. The default list is empty.
   Enrollments require the caller-authenticated `decideAuthenticated` entrypoint.
 
+## Unreleased — CLI, Refiner and Refiner Core
+
+The CLI and Refiner 0.5.1 tags share commit `2b4be5e`. Refiner Core ships
+with Refiner. The following package changes are on main after that release.
+
+- [CLI](packages/cli/CHANGELOG.md) adds authored-case import, bounded judge
+  replay, native request pacing and an opt-in text-only execution profile. It
+  binds regression comparisons to measured inputs and reports failed case positions.
+- [Refiner](packages/refiner/CHANGELOG.md) adds frozen, quality-gated paired
+  assessment, reviewed rollout and golden sources, and durable cost admission
+  and usage receipts for proposal, scoring and assessment calls.
+- [Refiner Core](packages/refiner-core/CHANGELOG.md) adds capability coverage,
+  optimizer experiment and evaluation usage contracts, and cost policy and
+  ledger primitives. Its baseline kernel comparison now uses 0.12.0.
+
+### Nightly evaluation
+
+- Profiled roster entries bind the selected provider, model and execution
+  context to the reviewed prior measurement. Nightly evidence binds the
+  resulting artifacts. The audit-tests entry uses an attested prior for the
+  text-only profile. See #482–#485.
+- The workspace core adapter emits typed kernel trajectory assertions when
+  lowering tool and file expectations. See #476.
+
 ## Unreleased — skill compliance pilot
 
 ### Added

@@ -31,6 +31,13 @@
   `adversarial_pass_rate` dimension; missing or inconsistent item evidence fails
   before producing a score.
 
+### Changed
+
+- `refine propose` records intent before calling the provider and retains
+  measured usage even when output parsing fails. `refine score` and
+  `refine assess` persist evaluator outcomes before parsing scores, including
+  spend on a completed baseline when the candidate fails. See #406 and #407.
+
 ### Fixed
 
 - Bind scoring to the supplied frozen document and eval-set content instead of
