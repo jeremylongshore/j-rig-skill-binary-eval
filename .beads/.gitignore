@@ -71,3 +71,8 @@ bd.db
 # They would override fork protection in .git/info/exclude.
 # Config files (metadata.json, config.yaml) are tracked by git by default
 # since no pattern above ignores them.
+
+# Shared-store export: this repo redirects to the umbrella Beads store, so any
+# export written here is the WHOLE estate. Never track it in a public repo.
+issues.jsonl
+export-state.json
