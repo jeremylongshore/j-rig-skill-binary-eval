@@ -29,7 +29,10 @@
  * The significance test is a two-sample z-test on the difference of means using
  * the variance + sample count carried on each ScoreDimension. A deterministic
  * dimension (variance 0) reduces to an exact comparison, which is the correct
- * limiting behavior.
+ * limiting behavior. A pass-proportion dimension flagged `binomial` is tested
+ * for improvement with Fisher's exact test instead, because its sample variance
+ * is also 0 when every rollout passed or failed. The regression test keeps the
+ * z-test, which treats any drop at that boundary as a regression (fail closed).
  */
 
 import type { ScoreRecord, ScoreDimension, AcceptResult, RejectionReason } from "./types.js";
@@ -109,10 +112,61 @@ function standardError(a: ScoreDimension, b: ScoreDimension): number {
   return Math.sqrt(va + vb);
 }
 
+/** Successes behind a binomial dimension; refuses a value that is not c/n. */
+function successes(dim: ScoreDimension): number {
+  if (!Number.isSafeInteger(dim.n)) {
+    throw new RangeError(`binomial dimension needs a whole-number n, got ${dim.n}`);
+  }
+  const count = dim.value * dim.n;
+  const rounded = Math.round(count);
+  if (
+    !Number.isFinite(count) ||
+    Math.abs(count - rounded) > 1e-9 ||
+    rounded < 0 ||
+    rounded > dim.n
+  ) {
+    throw new RangeError(`binomial dimension value ${dim.value} is not a count over n=${dim.n}`);
+  }
+  return rounded;
+}
+
+/** Natural log of n choose k, from a table of log factorials. */
+function logChoose(logFactorial: readonly number[], n: number, k: number): number {
+  return logFactorial[n] - logFactorial[k] - logFactorial[n - k];
+}
+
+/**
+ * One-sided p-value of Fisher's exact test that the candidate's pass
+ * proportion exceeds the baseline's: the probability, with the margins fixed,
+ * of the candidate passing at least as many trials as it did. Exact at every
+ * sample size, so it stays honest at the boundary (every trial passed or
+ * failed) where a variance-based z-test reports certainty it does not have.
+ */
+function fisherOneSidedP(candidate: ScoreDimension, baseline: ScoreDimension): number {
+  const cc = successes(candidate);
+  const cb = successes(baseline);
+  const total = candidate.n + baseline.n;
+  const passes = cc + cb;
+  const logFactorial = [0];
+  for (let i = 1; i <= total; i += 1) logFactorial.push(logFactorial[i - 1] + Math.log(i));
+  const logAll = logChoose(logFactorial, total, candidate.n);
+  let p = 0;
+  for (let x = cc; x <= Math.min(passes, candidate.n); x += 1) {
+    p += Math.exp(
+      logChoose(logFactorial, passes, x) +
+        logChoose(logFactorial, total - passes, candidate.n - x) -
+        logAll,
+    );
+  }
+  return p;
+}
+
 /**
  * Significant improvement test: is `candidate` significantly GREATER than
- * `baseline` at the given alpha? Deterministic dims (SE 0) reduce to a strict
- * `>` comparison.
+ * `baseline` at the given alpha? When both dimensions are pass proportions
+ * (`binomial`), Fisher's exact one-sided test must give p <= alpha, so a gain
+ * such as 1/1 over 0/1 (p = 0.5) or 2/2 over 0/1 (p = 1/3) is not significant.
+ * Otherwise deterministic dims (SE 0) reduce to a strict `>` comparison.
  */
 export function isSignificantImprovement(
   candidate: ScoreDimension,
@@ -121,6 +175,15 @@ export function isSignificantImprovement(
 ): boolean {
   const diff = candidate.value - baseline.value;
   if (diff <= 0) return false;
+  if (candidate.binomial === true || baseline.binomial === true) {
+    // A pass rate compared with a dimension of another kind is malformed input;
+    // it never counts as an improvement.
+    if (candidate.binomial !== true || baseline.binomial !== true) return false;
+    if (candidate.n < 1 || baseline.n < 1) return false;
+    // Relative tolerance so an exact p equal to alpha (e.g. 3/3 over 0/3 at
+    // 0.05) is not lost to floating-point rounding.
+    return fisherOneSidedP(candidate, baseline) <= alpha * (1 + 1e-9);
+  }
   const se = standardError(candidate, baseline);
   if (se === 0) return diff > 0; // deterministic: any positive delta is significant
   return diff / se >= zCritical(alpha);

@@ -27,6 +27,14 @@
 
 ### Fixed
 
+- Stop treating zero sample variance as proof of a significant behavioral gain.
+  A pass rate where every rollout passed or failed has variance p(1-p) = 0, so
+  the z-test path accepted any gain, such as 1/1 over 0/1. `ScoreDimension` gains
+  an optional `binomial: true`, set by the Refiner scorer on `behavioral` and
+  `adversarial_pass_rate`; `isSignificantImprovement` tests such dimensions with
+  Fisher's exact one-sided test (p <= alpha). Deterministic dimensions and the
+  fail-closed regression test are unchanged. Refs `bd_000-projects-nyfw2.3.5`.
+
 - Count cross-set prompt leakage with one-to-one matches so duplicate prompts
   cannot inflate the smaller-collection overlap ratio above one. Self-comparison
   still reports repeated occurrences after the first.
