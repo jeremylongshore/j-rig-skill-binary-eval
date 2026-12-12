@@ -14,7 +14,7 @@ jobs:
     # P0-RATIFY-4: use the lab's canonical, immutable reusable workflow.
     # External fork PRs are warning-plus-acknowledgment; internal PRs are hard-gated.
     # Refs bead bd_000-projects-rqwk.9.5.
-    uses: jeremylongshore/intent-eval-lab/.github/workflows/claim-precheck-reusable.yml@5fbb1d18ad508d51a7f797ba994743078d0b9ece
+    uses: jeremylongshore/intent-eval-lab/.github/workflows/claim-precheck-reusable.yml@39f16e95d97f7808f3463acbee210cd7f95b7c05
     with:
       # The gate script itself is pinned independently from the workflow adapter.
       gate_ref: 7b0bb069d7ce659bee760ac0a45ebdee42569841
