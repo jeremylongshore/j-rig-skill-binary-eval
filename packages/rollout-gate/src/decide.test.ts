@@ -400,3 +400,64 @@ describe("exact-gate descriptive metadata", () => {
     expect(decideAuthenticated([{ ...clean, subject: [] }], policy).decision).toBe("block");
   });
 });
+
+describe("decide — require_evaluated_dimensions (j-rig #507)", () => {
+  function nothingEvaluated(gateId = "audit-harness:ci:escape-scan") {
+    const row = makeStatement({ gateId }) as { predicate: Record<string, unknown> };
+    row.predicate.coverage = { dimensions_evaluated: [], dimensions_skipped: ["lines"] };
+    return row;
+  }
+
+  it("keeps the existing rule by default: a pass that evaluated nothing still satisfies", () => {
+    const result = decide([nothingEvaluated()], BASE_POLICY);
+    expect(result.decision).toBe("allow");
+  });
+
+  it("blocks a required pass that evaluated nothing when the policy opts in", () => {
+    const result = decide([nothingEvaluated()], {
+      ...BASE_POLICY,
+      require_evaluated_dimensions: true,
+    });
+    expect(result.decision).toBe("block");
+    expect(result.reasons).toEqual([
+      "required gate 'audit-harness:ci:escape-scan' passed without evaluating any " +
+        "coverage dimension ('audit-harness:ci:escape-scan')",
+    ]);
+    expect(result.evaluated.required_gates[0]).toMatchObject({ status: "not-passing" });
+  });
+
+  it("allows a required pass that evaluated at least one dimension when opted in", () => {
+    const result = decide([makeStatement()], {
+      ...BASE_POLICY,
+      require_evaluated_dimensions: true,
+    });
+    expect(result.decision).toBe("allow");
+  });
+
+  it("names only the matched rows that evaluated nothing under a wildcard requirement", () => {
+    const result = decide(
+      [makeStatement({ gateId: "audit-harness:ci:a" }), nothingEvaluated("audit-harness:ci:b")],
+      { required_gates: ["audit-harness:ci:*"], require_evaluated_dimensions: true },
+    );
+    expect(result.decision).toBe("block");
+    expect(result.reasons).toHaveLength(1);
+    expect(result.reasons[0]).toContain("'audit-harness:ci:b'");
+    expect(result.reasons[0]).not.toContain("'audit-harness:ci:a'");
+  });
+
+  it("does not apply to gates that are not required", () => {
+    const result = decide([makeStatement(), nothingEvaluated("other-tool:ci:extra")], {
+      ...BASE_POLICY,
+      require_evaluated_dimensions: true,
+    });
+    expect(result.decision).toBe("allow");
+  });
+
+  it("applies identically through decideAuthenticated", () => {
+    const result = decideAuthenticated([nothingEvaluated()], {
+      ...BASE_POLICY,
+      require_evaluated_dimensions: true,
+    });
+    expect(result.decision).toBe("block");
+  });
+});
