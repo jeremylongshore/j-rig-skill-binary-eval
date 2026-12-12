@@ -103,14 +103,27 @@ export interface GoldenCase {
 }
 
 /**
- * Calibration result — how well the judge matches golden cases.
+ * How well the judge matches the golden cases of one criterion.
  */
-export interface CalibrationResult {
+export interface CriterionCalibration {
   total: number;
   correct: number;
   incorrect: number;
+  /** `unsure` verdicts; each also counts as a mismatch. */
   unsure: number;
+  /** correct / total; `total` is always at least 1 for a listed criterion. */
   accuracy: number;
+}
+
+/**
+ * Calibration result — how well the judge matches golden cases, one criterion
+ * at a time. There is deliberately no figure pooled across criteria: a judge's
+ * quality is a property of one judge on one criterion (DR-103 C3, lab method
+ * 130 § 10). A criterion with no golden cases is absent, and callers must treat
+ * an absent criterion as uncalibrated.
+ */
+export interface CalibrationResult {
+  by_criterion: Record<string, CriterionCalibration>;
   mismatches: Array<{
     criterion_id: string;
     expected: "yes" | "no";
