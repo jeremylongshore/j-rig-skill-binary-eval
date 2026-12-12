@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@intentsolutions/core':
-        specifier: 0.10.0
-        version: 0.10.0
+        specifier: 0.12.1
+        version: 0.12.1
       '@sigstore/bundle':
         specifier: 5.0.1
         version: 5.0.1
@@ -31,8 +31,8 @@ packages:
     resolution: {integrity: sha512-GmzA9ckNokPypTg10pgpeHNQe7ph+iIKKmhKu3Ob9ANkswreCx7R3cKmY781K8QK3AqVL3xVh9A42JvIAbkkSA==}
     engines: {node: ^20.17.0 || >=22.9.0}
 
-  '@intentsolutions/core@0.10.0':
-    resolution: {integrity: sha512-6IF/A5qqrUdA/L4HB6YLd2/7+T3fA/1gY7rX1izkIhrx1E5+4XL/O3MIXvJafobQztPnm6ItYHbHLV1EpLnYOg==}
+  '@intentsolutions/core@0.12.1':
+    resolution: {integrity: sha512-aV1kyOtHFhrZgcjlDo0u89GFVXAx6HB8I8CMTUh4pTDe5/d40xPPulSaEIQmnLGnEuZodwsTdr+1+VoLCGeFKA==}
     engines: {node: '>=20.0.0', pnpm: '>=9.0.0'}
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
@@ -232,16 +232,16 @@ packages:
   yallist@4.0.0:
     resolution: {integrity: sha512-3wdGidZyq5PB084XLES5TpOSRA3wjXAlIWMhum2kRcv/41Sn2emQ0dycQW4uZXLejwKvg6EsvbdlVL+FYEct7A==}
 
-  zod@4.4.3:
-    resolution: {integrity: sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ==}
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
 snapshots:
 
   '@gar/promise-retry@1.0.3': {}
 
-  '@intentsolutions/core@0.10.0':
+  '@intentsolutions/core@0.12.1':
     dependencies:
-      zod: 4.4.3
+      zod: 4.6.7
 
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
@@ -456,4 +456,4 @@ snapshots:
 
   yallist@4.0.0: {}
 
-  zod@4.4.3: {}
+  zod@4.6.7: {}
