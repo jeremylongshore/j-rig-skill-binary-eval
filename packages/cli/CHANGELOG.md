@@ -12,6 +12,11 @@
   evidence. The opt-in `--execution-capability-profile text-only-v1` binds the
   execution context to evidence and requires matching prior evidence for
   profiled regression comparisons. See #452 and #480.
+- A generic task definition may declare `headroom_ceiling` (same meaning and
+  range as the skill spec field). `j-rig suite` judges each unified-report
+  cell's headroom against its task's ceiling, and every cell now records the
+  ceiling it used in an additive `headroom_ceiling` field (0.95 when none is
+  declared). Headroom stays outside the rollout decision.
 
 ### Fixed
 
