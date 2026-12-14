@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildUnifiedReport, renderUnifiedReportMarkdown } from "./substrate.js";
+import {
+  buildUnifiedReport,
+  headroomCeilingKey,
+  renderUnifiedReportMarkdown,
+  UnifiedReportSchema,
+} from "./substrate.js";
 import { renderUnifiedReportHtml } from "./html.js";
 
 const selector = {
@@ -172,6 +177,79 @@ describe("unified report headroom (000-docs/043)", () => {
     const html = renderUnifiedReportHtml(report);
     expect(html).toContain('<th scope="col">Headroom</th>');
     expect(html).toContain("<td>saturated</td>");
+  });
+
+  it("judges a cell against its task's declared ceiling and records the ceiling used", () => {
+    // 46/50 = 0.92: below the 0.95 default, but its Wilson upper bound reaches it.
+    const runs = observations([...Array(46).fill("pass"), ...Array(4).fill("fail")]);
+    const byDefault = buildUnifiedReport({ generated_at: at, selector, observations: runs });
+    const declared = buildUnifiedReport({
+      generated_at: at,
+      selector,
+      observations: runs,
+      headroom_ceilings: new Map([[headroomCeilingKey("task-a", "1"), 0.9]]),
+    });
+    expect(byDefault.cells[0]).toMatchObject({
+      headroom_status: "near_ceiling",
+      headroom_ceiling: 0.95,
+    });
+    expect(declared.cells[0]).toMatchObject({
+      headroom_status: "saturated",
+      headroom_ceiling: 0.9,
+    });
+    expect(Object.keys(declared.summary)).not.toContain("headroom_ceiling");
+  });
+
+  it("keeps each task version's own ceiling and ignores entries for other tasks", () => {
+    const v1 = observations(Array(10).fill("pass"));
+    const v2 = observations(Array(10).fill("pass")).map((run, i) => ({
+      ...run,
+      raw_run_id: `raw-v2-${i}`,
+      task_version: "2",
+    }));
+    const report = buildUnifiedReport({
+      generated_at: at,
+      selector,
+      observations: [...v1, ...v2],
+      headroom_ceilings: new Map([
+        [headroomCeilingKey("task-a", "2"), 0.8],
+        [headroomCeilingKey("task-b", "1"), 0.5],
+      ]),
+    });
+    const ceilingFor = (version: string) =>
+      report.cells.find((cell) => cell.task_version === version)?.headroom_ceiling;
+    expect(ceilingFor("1")).toBe(0.95);
+    expect(ceilingFor("2")).toBe(0.8);
+  });
+
+  it("refuses an out-of-range ceiling instead of reporting against it", () => {
+    for (const ceiling of [0, 1.5, Number.NaN]) {
+      expect(() =>
+        buildUnifiedReport({
+          generated_at: at,
+          selector,
+          observations: observations(["pass"]),
+          headroom_ceilings: new Map([[headroomCeilingKey("task-a", "1"), ceiling]]),
+        }),
+      ).toThrow(/headroom ceiling must be in \(0, 1\]/);
+    }
+  });
+
+  it("still accepts a report built before headroom_ceiling existed", () => {
+    const report = buildUnifiedReport({
+      generated_at: at,
+      selector,
+      observations: observations(["pass", "fail"]),
+    });
+    const legacy = {
+      ...report,
+      cells: report.cells.map((cell) => {
+        const copy = { ...cell };
+        delete copy.headroom_ceiling;
+        return copy;
+      }),
+    };
+    expect(UnifiedReportSchema.parse(legacy).cells[0]?.headroom_ceiling).toBeUndefined();
   });
 
   it("renders a dash for a report built before headroom_status existed", () => {

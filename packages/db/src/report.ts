@@ -9,10 +9,12 @@ export function getUnifiedReport(
   selector: GradeSelector,
   generatedAt: string,
   rawRunIds?: readonly string[],
+  headroomCeilings?: ReadonlyMap<string, number>,
 ): UnifiedReport {
   return buildUnifiedReport({
     observations: getGradeObservations(database, selector, rawRunIds),
     selector,
     generated_at: generatedAt,
+    ...(headroomCeilings ? { headroom_ceilings: headroomCeilings } : {}),
   });
 }

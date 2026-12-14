@@ -167,6 +167,41 @@ describe("j-rig suite", { timeout: SPAWN_TIMEOUT_MS }, () => {
     expect(result.report?.report.summary.ungraded_completed_runs).toBe(0);
   });
 
+  it("reports each task's declared headroom ceiling in the suite report", async () => {
+    const paths = fixture();
+    writeFileSync(
+      paths.taskA,
+      stringify({ id: "task-a", version: "1", input: { value: "a" }, headroom_ceiling: 0.5 }),
+      "utf8",
+    );
+    const result = await runSuite({
+      manifestPath: paths.manifestPath,
+      db: paths.dbPath,
+      outputDir: paths.outputDir,
+    });
+    const cells = result.report?.report.cells ?? [];
+    expect(cells).toHaveLength(4);
+    for (const cell of cells) {
+      expect(cell.headroom_ceiling).toBe(cell.task_id === "task-a" ? 0.5 : 0.95);
+    }
+    const written = JSON.parse(readFileSync(join(paths.outputDir, "report.json"), "utf8"));
+    expect(
+      written.report.cells.map((cell: { headroom_ceiling: number }) => cell.headroom_ceiling),
+    ).toEqual(cells.map((cell) => cell.headroom_ceiling));
+  });
+
+  it("rejects an out-of-range task headroom ceiling before planning any work", async () => {
+    const paths = fixture();
+    writeFileSync(
+      paths.taskA,
+      stringify({ id: "task-a", version: "1", input: { value: "a" }, headroom_ceiling: 1.5 }),
+      "utf8",
+    );
+    await expect(
+      runSuite({ manifestPath: paths.manifestPath, db: paths.dbPath, outputDir: paths.outputDir }),
+    ).rejects.toThrow(/suite\.tasks\.0[\s\S]*headroom_ceiling/);
+  });
+
   it("reports manifest-relative path failures with the exact suite field", async () => {
     const paths = fixture();
     writeFileSync(

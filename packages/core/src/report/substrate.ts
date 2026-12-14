@@ -39,8 +39,12 @@ const GradeMeasurementSchema = z.object({
   score_standard_error: z.number().nonnegative().nullable(),
   // OPTIONAL and additive to j-rig/unified-report/v1: whether this cell can
   // still show improvement (000-docs/043), from its pass count over graded runs
-  // at the default 0.95 ceiling. Per cell only; never rolled up (C3).
+  // at the ceiling below. Per cell only; never rolled up (C3).
   headroom_status: z.enum(["saturated", "near_ceiling", "headroom", "no_data"]).optional(),
+  // OPTIONAL and additive: the ceiling headroom_status was judged against, the
+  // task's declared headroom_ceiling or the 0.95 runtime default. Absent on
+  // reports built before the field existed (those used the default).
+  headroom_ceiling: z.number().gt(0).max(1).optional(),
 });
 
 const SamplingGradeSchema = z.object({
@@ -88,6 +92,16 @@ export interface UnifiedReportInput {
   observations: GradeObservation[];
   selector: GradeSelector;
   generated_at: string;
+  /**
+   * Declared saturation ceilings keyed by {@link headroomCeilingKey}. A cell
+   * whose task has no entry uses DEFAULT_HEADROOM_CEILING.
+   */
+  headroom_ceilings?: ReadonlyMap<string, number>;
+}
+
+/** Key for {@link UnifiedReportInput.headroom_ceilings}: one task version. */
+export function headroomCeilingKey(taskId: string, taskVersion: string): string {
+  return `${taskId}@${taskVersion}`;
 }
 
 function measurementSummary(measurements: GradeMeasurement[]) {
@@ -118,9 +132,17 @@ function measurementSummary(measurements: GradeMeasurement[]) {
   );
 }
 
-/** Headroom for one cell: pass count over graded runs, default ceiling. */
-function cellHeadroom(measurement: GradeMeasurement): HeadroomStatus {
-  return assessHeadroom({ passed: measurement.pass_count, trials: measurement.graded_runs }).status;
+/** Headroom for one cell: pass count over graded runs at the task's ceiling. */
+function cellHeadroom(
+  measurement: GradeMeasurement,
+  ceilings: ReadonlyMap<string, number> | undefined,
+): { headroom_status: HeadroomStatus; headroom_ceiling: number } {
+  const assessment = assessHeadroom({
+    passed: measurement.pass_count,
+    trials: measurement.graded_runs,
+    ceiling: ceilings?.get(headroomCeilingKey(measurement.task_id, measurement.task_version)),
+  });
+  return { headroom_status: assessment.status, headroom_ceiling: assessment.ceiling };
 }
 
 /** Build a versioned report while preserving cell-level, non-rolled-up metrics. */
@@ -133,7 +155,7 @@ export function buildUnifiedReport(input: UnifiedReportInput): UnifiedReport {
     summary: measurementSummary(measurements),
     cells: measurements.map((measurement) => ({
       ...measurement,
-      headroom_status: cellHeadroom(measurement),
+      ...cellHeadroom(measurement, input.headroom_ceilings),
     })),
     runs: input.observations.map((observation) => ({
       raw_run_id: observation.raw_run_id,

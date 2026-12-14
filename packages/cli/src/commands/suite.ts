@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   EvalIdentifierSchema,
   hashGraderSnapshot,
+  headroomCeilingKey,
   parseAndValidateYaml,
   planBalancedSamples,
   renderUnifiedReportHtml,
@@ -552,8 +553,23 @@ async function executeJob(
   writeJsonAtomic(auditPath, audit);
 }
 
+/** Each task's declared headroom ceiling, keyed the way the report looks them up. */
+function taskHeadroomCeilings(tasks: readonly LoadedTask[]): Map<string, number> {
+  const ceilings = new Map<string, number>();
+  for (const { definition } of tasks) {
+    if (definition.headroom_ceiling !== undefined) {
+      ceilings.set(
+        headroomCeilingKey(definition.id, definition.version),
+        definition.headroom_ceiling,
+      );
+    }
+  }
+  return ceilings;
+}
+
 function suiteReport(
   audit: SuiteAuditManifest,
+  headroomCeilings: ReadonlyMap<string, number>,
   jsonPath: string,
   markdownPath: string,
   htmlPath: string,
@@ -568,6 +584,7 @@ function suiteReport(
     graderVersion: grade.grader_version,
     graderSnapshotSha256: grade.grader_snapshot_sha256,
     runIds: rawRunIds,
+    headroomCeilings,
     json: true,
   });
   const document: SuiteReportDocument = {
@@ -655,7 +672,13 @@ export async function runSuite(options: SuiteOptions): Promise<SuiteResult> {
   plan = planSuite(loaded, database, targetN);
   summarizeAudit(audit, plan);
   audit.completed_at = new Date().toISOString();
-  const report = suiteReport(audit, jsonReportPath, markdownReportPath, htmlReportPath);
+  const report = suiteReport(
+    audit,
+    taskHeadroomCeilings(loaded.tasks),
+    jsonReportPath,
+    markdownReportPath,
+    htmlReportPath,
+  );
   writeJsonAtomic(auditPath, audit);
   return { audit, auditPath, ...(report ? { report } : {}) };
 }

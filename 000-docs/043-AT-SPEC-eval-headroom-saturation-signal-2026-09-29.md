@@ -77,3 +77,12 @@ The assessment records `ceiling`, `ceiling_source` (`spec` or `default`),
   `j-rig/unified-report/v1` cell carries an optional `headroom_status`, computed
   from the cell's pass count over graded runs at the default ceiling, and the
   Markdown and HTML renders show a Headroom column. Per cell only; never rolled up.
+- **Declared ceilings in report cells.** Done 2026-12: a generic task
+  definition may declare `headroom_ceiling` with the same range as the skill
+  spec field. `j-rig suite` passes each task version's ceiling to the report,
+  and every cell records the ceiling it was judged against in an optional
+  `headroom_ceiling` (0.95 when none is declared). The standalone
+  `j-rig report --unified` has no task definitions, so it uses and records the
+  default. The signed `j-rig eval` path still assesses one pooled rate per
+  model; per-criterion headroom there waits on repeated trials (lab method 131
+  § 6).
