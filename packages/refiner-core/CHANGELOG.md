@@ -22,8 +22,11 @@
 
 ### Changed
 
-- Align the consumed kernel version used for baseline supersession with the
-  pinned `@intentsolutions/core` 0.12.0. See #476.
+- Depend on `@intentsolutions/core` 0.13.0 (was 0.11.0 in 0.5.1) and accept it
+  as a peer with `^0.13.0`. `CONSUMED_KERNEL_VERSION` is `"0.13.0"`, so
+  `isBaselineSupersededByKernel(version, CONSUMED_KERNEL_VERSION)` reports a
+  baseline recorded against Core 0.12.x or earlier as superseded. A host on an
+  earlier Core must move to 0.13.x to satisfy the peer range. See #476 and #505.
 
 ### Fixed
 

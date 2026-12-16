@@ -6,6 +6,10 @@
 
 - Policy field `require_evaluated_dimensions` (default `false`). When `true`, a required gate is satisfied only by passing rows that evaluated at least one coverage dimension; a `pass` with an empty `coverage.dimensions_evaluated` blocks with a reason naming the row. The default keeps the existing rule that `pass` alone satisfies a required gate; whether to flip it is an open owner decision (#507). The field is optional in typed `RolloutPolicy` literals.
 
+### Changed
+
+- Rows are validated with the reader statement schema of the bundled `@intentsolutions/core`, now 0.13.0 (was 0.12.0). Every field and cross-field rule the bundled kernel knows is enforced as before. A key it does not define in the `gate-result/v1` predicate body (top level, `coverage`, or a `coverage_detail` entry) is dropped from the parsed row instead of making the row schema-invalid, so a producer on a later kernel minor no longer blocks every rollout. Dropped keys never reach the decision, the in-toto envelope stays closed, and the input is not modified. Up to 2.3.0 such a row blocked as schema-invalid. See #505.
+
 ## 2.3.0 — 2026-12-05
 
 ### Added

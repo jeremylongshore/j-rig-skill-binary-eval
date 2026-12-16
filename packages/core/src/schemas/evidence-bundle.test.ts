@@ -1,8 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
   GateResultPredicateSchema,
+  GateResultV1ReaderSchema,
   EvidenceStatementSchema,
+  EvidenceStatementReaderSchema,
   EvidenceBundleSchema,
+  EvidenceBundlePayloadReaderSchema,
   LegacyBundleContainerSchema,
   PREDICATE_URI,
   STATEMENT_TYPE,
@@ -294,5 +297,115 @@ describe("LegacyBundleContainerSchema (v1 backward-compat read path)", () => {
     expect(
       LegacyBundleContainerSchema.safeParse({ bundle_format: "jsonl", rows: [] }).success,
     ).toBe(false);
+  });
+});
+
+// Reader schemas (kernel 0.13.0, DR-064 rule (a) FORWARD). A consumer must not
+// reject a row because a later kernel minor added a predicate field; it must
+// drop the field and still enforce everything it knows.
+describe("reader schemas (rows J-Rig did not produce)", () => {
+  const FUTURE_FIELD = "added_by_a_later_kernel_minor";
+  const withFutureField = () => ({
+    ...VALID_STATEMENT,
+    predicate: { ...VALID_PREDICATE, [FUTURE_FIELD]: { anything: true } },
+  });
+
+  it("accepts a row with one unknown top-level predicate field and drops it", () => {
+    const input = withFutureField();
+    const check = EvidenceStatementReaderSchema.safeParse(input);
+    expect(check.success).toBe(true);
+    if (!check.success) return;
+    expect(check.data.predicate).toEqual(VALID_PREDICATE);
+    expect(Object.keys(check.data.predicate)).not.toContain(FUTURE_FIELD);
+    // The caller's value is untouched, so a signature over its bytes still verifies.
+    expect(Object.keys(input.predicate)).toContain(FUTURE_FIELD);
+  });
+
+  it("the writer schemas still reject that same row", () => {
+    const input = withFutureField();
+    const statement = EvidenceStatementSchema.safeParse(input);
+    expect(statement.success).toBe(false);
+    if (!statement.success)
+      expect(statement.error.issues.some((i) => i.code === "unrecognized_keys")).toBe(true);
+    expect(GateResultPredicateSchema.safeParse(input.predicate).success).toBe(false);
+    expect(EvidenceBundleSchema.safeParse([input]).success).toBe(false);
+  });
+
+  it("the predicate and payload reader forms drop the same field", () => {
+    const input = withFutureField();
+    const predicate = GateResultV1ReaderSchema.parse(input.predicate);
+    expect(predicate).toEqual(VALID_PREDICATE);
+    const payload = EvidenceBundlePayloadReaderSchema.parse([VALID_STATEMENT, input]);
+    expect(payload).toHaveLength(2);
+    expect(payload[1]!.predicate).toEqual(VALID_PREDICATE);
+  });
+
+  it("drops unknown keys inside coverage and coverage_detail entries", () => {
+    const check = EvidenceStatementReaderSchema.safeParse({
+      ...VALID_STATEMENT,
+      predicate: {
+        ...VALID_PREDICATE,
+        coverage: { dimensions_evaluated: ["lines"], dimensions_skipped: [], weight: 3 },
+        coverage_detail: [{ id: "lines", status: "evaluated", observed: 1, later: "x" }],
+      },
+    });
+    expect(check.success).toBe(true);
+    if (!check.success) return;
+    expect(check.data.predicate.coverage).toEqual(VALID_PREDICATE.coverage);
+    expect(check.data.predicate.coverage_detail).toEqual([
+      { id: "lines", status: "evaluated", observed: 1 },
+    ]);
+  });
+
+  it("still rejects a violation of a known field", () => {
+    for (const predicate of [
+      { ...VALID_PREDICATE, commit_sha: "not-a-sha" },
+      { ...VALID_PREDICATE, gate_decision: "NOT_APPLICABLE" },
+      { ...VALID_PREDICATE, gate_decision: "advisory" }, // advisory_severity missing
+      { ...VALID_PREDICATE, gate_decision: "fail", gate_reasons: [] },
+      { ...VALID_PREDICATE, coverage: { dimensions_evaluated: "lines", dimensions_skipped: [] } },
+    ]) {
+      const input = { ...VALID_STATEMENT, predicate: { ...predicate, [FUTURE_FIELD]: 1 } };
+      expect(EvidenceStatementReaderSchema.safeParse(input).success).toBe(false);
+    }
+    const missingRequired: Record<string, unknown> = { ...VALID_PREDICATE };
+    delete missingRequired.policy_ref;
+    expect(
+      EvidenceStatementReaderSchema.safeParse({ ...VALID_STATEMENT, predicate: missingRequired })
+        .success,
+    ).toBe(false);
+  });
+
+  it("still enforces the subject invariants, including the j-rig secondary check", () => {
+    const wrongName = {
+      ...withFutureField(),
+      subject: [{ name: "audit-harness:ci:other-gate", digest: { sha256: SHA } }],
+    };
+    const check = EvidenceStatementReaderSchema.safeParse(wrongName);
+    expect(check.success).toBe(false);
+    if (!check.success) {
+      const messages = check.error.issues.map((i) => i.message);
+      expect(messages.some((m) => m.includes("invariant I1"))).toBe(true);
+      expect(messages.some((m) => m.includes("j-rig secondary check I1"))).toBe(true);
+    }
+    const wrongDigest = {
+      ...withFutureField(),
+      subject: [{ name: VALID_PREDICATE.gate_id, digest: { sha256: "f".repeat(64) } }],
+    };
+    expect(EvidenceStatementReaderSchema.safeParse(wrongDigest).success).toBe(false);
+  });
+
+  it("keeps the in-toto envelope closed-world: an unknown envelope key is rejected", () => {
+    const check = EvidenceStatementReaderSchema.safeParse({ ...VALID_STATEMENT, signed_by: "x" });
+    expect(check.success).toBe(false);
+  });
+
+  it("the legacy container is a read form and reads its rows with the reader schema", () => {
+    const check = LegacyBundleContainerSchema.safeParse({
+      bundle_format: "json-array",
+      rows: [withFutureField()],
+    });
+    expect(check.success).toBe(true);
+    if (check.success) expect(check.data.rows[0]!.predicate).toEqual(VALID_PREDICATE);
   });
 });

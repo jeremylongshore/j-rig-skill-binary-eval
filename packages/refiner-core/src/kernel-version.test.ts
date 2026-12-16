@@ -15,6 +15,7 @@
  * Not mocked: all functions under test are pure; no stubs or spies.
  */
 
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, it, expect } from "vitest";
 const require = createRequire(import.meta.url);
@@ -71,6 +72,49 @@ describe("package.json peerDependencies", () => {
     const deps = pkgJson.dependencies as Record<string, string> | undefined;
     expect(deps).toBeDefined();
     expect(typeof deps!["@intentsolutions/core"]).toBe("string");
+  });
+});
+
+// ── Kernel pin lockstep ───────────────────────────────────────────────────────
+
+/**
+ * One kernel release is consumed across the workspace. Each place that names it
+ * has to move together: published `main` once carried Core 0.12.0 under a
+ * package version whose npm tarball depended on 0.11.0 (j-rig #505).
+ */
+describe("kernel pin lockstep", () => {
+  const repo = new URL("../../../", import.meta.url);
+  const text = (path: string) => readFileSync(new URL(path, repo), "utf8");
+  const manifest = (path: string) =>
+    JSON.parse(text(path)) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+  const CORE = "@intentsolutions/core";
+
+  it("every exact pin names CONSUMED_KERNEL_VERSION", () => {
+    expect(pkgJson.dependencies![CORE]).toBe(CONSUMED_KERNEL_VERSION);
+    expect(manifest("package.json").devDependencies![CORE]).toBe(CONSUMED_KERNEL_VERSION);
+    expect(manifest("packages/core/package.json").dependencies![CORE]).toBe(
+      CONSUMED_KERNEL_VERSION,
+    );
+    expect(manifest("packages/cli/package.json").dependencies![CORE]).toBe(CONSUMED_KERNEL_VERSION);
+    expect(manifest("ci/emit-evidence/package.json").dependencies![CORE]).toBe(
+      CONSUMED_KERNEL_VERSION,
+    );
+  });
+
+  it("the peer range is the caret range of the consumed version", () => {
+    expect(pkgJson.peerDependencies![CORE]).toBe(`^${CONSUMED_KERNEL_VERSION}`);
+  });
+
+  it("the eval-spec adapter and the bundled-license notice name the same version", () => {
+    expect(text("packages/core/src/schemas/skill-eval-spec-adapter.ts")).toContain(
+      `export const SKILL_EVAL_SPEC_KERNEL_VERSION = "${CONSUMED_KERNEL_VERSION}" as const;`,
+    );
+    expect(text("packages/rollout-gate/THIRD_PARTY_LICENSES.txt")).toContain(
+      `\n${CORE}@${CONSUMED_KERNEL_VERSION} (Apache-2.0)\n`,
+    );
   });
 });
 
