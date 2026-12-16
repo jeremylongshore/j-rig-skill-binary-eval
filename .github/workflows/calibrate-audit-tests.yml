@@ -61,7 +61,7 @@ jobs:
       - name: Check evidence and prepare the public files
         run: python3 ci/audit-tests-calibration/collect.py
       - name: Attest prior statement and numeric cost receipt
-        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             ${{ runner.temp }}/calibration/prior.statements.json
