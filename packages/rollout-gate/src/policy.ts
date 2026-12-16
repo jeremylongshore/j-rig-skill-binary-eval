@@ -57,8 +57,10 @@ export const RolloutPolicySchema = z
      * evaluated at least one coverage dimension: a `pass` whose
      * `coverage.dimensions_evaluated` is empty (nothing was checked) leaves
      * the requirement unmet. Default: false, which keeps the existing rule
-     * that `gate_decision: "pass"` alone satisfies a required gate. Whether
-     * the default should become true is an open owner decision (j-rig #507).
+     * that `gate_decision: "pass"` alone satisfies a required gate. The
+     * default stays false in every 2.x release and is intended to become true
+     * in the next major; the package changelog announces that change. See the
+     * README migration plan (j-rig #507).
      */
     require_evaluated_dimensions: z.boolean().default(false),
   })

@@ -1,5 +1,24 @@
 # Changelog
 
+## Rollout gate — 2.4.0 — 2026-12-16
+
+### Added
+
+- Add `require_evaluated_dimensions` to rollout policy (default `false`). When
+  `true`, a required gate is satisfied only by passing rows that evaluated at
+  least one coverage dimension; a `pass` that checked nothing blocks, naming the
+  row. The default stays `false` in every 2.x release, so existing policies
+  decide as before, and is intended to become `true` in the next major. The
+  [package README](packages/rollout-gate/README.md) carries the compatibility
+  and migration plan. See #507.
+
+### Changed
+
+- Validate rows with the reader schema of the bundled `@intentsolutions/core`,
+  now 0.13.0. Known fields and cross-field rules are enforced as before; a
+  `gate-result/v1` predicate key the bundled kernel does not define is dropped
+  instead of blocking the rollout as schema-invalid. See #505.
+
 ## Rollout gate — 2.3.0 — 2026-12-05
 
 ### Added

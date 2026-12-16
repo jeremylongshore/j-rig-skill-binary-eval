@@ -24,7 +24,7 @@ const policy = parsePolicy({
   descriptive_metadata_gates: [],          // exact gate IDs only; default: []
   forbid_providers: ["stub"],             // default: ["stub"]; [] turns it off
   require_ground_truth: true,             // default: true
-  require_evaluated_dimensions: false,    // default: false
+  require_evaluated_dimensions: false,    // default: false in 2.x; see the migration plan below
 });
 
 const result = decide(bundle, policy);
@@ -103,6 +103,63 @@ Neither a signed field nor an unsigned wrapper can opt itself in.
 
 `parsePolicy()` throws on garbage instead — callers must not fall back to a
 default policy on parse failure.
+
+## `require_evaluated_dimensions`: compatibility and migration plan
+
+A required gate that reports `pass` without evaluating anything is not evidence
+that the gate ran. With `require_evaluated_dimensions: true`, a `pass` row whose
+`coverage.dimensions_evaluated` is empty no longer satisfies a required gate.
+The field is new in 2.4.0.
+
+| Release line | Default | Effect on a policy that omits the field |
+| --- | --- | --- |
+| 2.4.0 and every later 2.x release | `false` | None. The policy decides exactly as it did on 2.3.0: `pass` alone satisfies a required gate. |
+| Next major (3.0.0) | intended to be `true` | A required gate matched by a `pass` row that evaluated nothing blocks. Set `false` explicitly to keep the 2.x rule. |
+
+The default does not change inside 2.x. The change of default is planned for the
+next major and is not yet released or dated. This package's
+[changelog](CHANGELOG.md) is the notice channel: the release that changes the
+default will announce it there as a breaking change.
+
+### Opting in on 2.x
+
+1. Move every consumer of the policy to 2.4.0 or later first. The policy schema
+   is strict, so 2.3.0 and earlier reject a policy that carries the field as
+   invalid (`parsePolicy()` throws; `decide()` blocks).
+2. Set the field in the policy:
+
+   ```ts
+   const policy = parsePolicy({
+     required_gates: ["audit-harness:ci:*"],
+     require_evaluated_dimensions: true,
+   });
+   ```
+
+3. Check your existing evidence before enforcing. Run `decide()` over recent
+   bundles with the field on. Each newly blocking gate is named in
+   `result.reasons` as `required gate '<pattern>' passed without evaluating any
+   coverage dimension ('<gate_id>')`.
+4. Fix the producer, not the policy. A gate that checked something should list
+   it in `coverage.dimensions_evaluated`. A gate that checked nothing should not
+   be a required gate, or should not report `pass`.
+
+The check applies only to rows matched by `required_gates`. Rows outside the
+required set, and every other policy rule, are unaffected.
+
+### What to do before the next major
+
+- To adopt the stricter rule: opt in now, as above. Nothing changes for you
+  when the default moves.
+- To keep the 2.x rule after the default moves: write
+  `require_evaluated_dimensions: false` in the policy. An explicit value is
+  never overridden by a default.
+- A policy that states the field either way decides the same on 2.4.0 and on
+  the next major.
+
+Intent Solutions' own production release policies set
+`require_evaluated_dimensions: true` explicitly as they move to 2.4.0. They do
+not rely on the default (owner decision 2026-12-16, recorded on
+[#507](https://github.com/jeremylongshore/j-rig-skill-binary-eval/issues/507)).
 
 ## License
 

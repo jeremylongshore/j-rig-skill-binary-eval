@@ -1,10 +1,10 @@
 # Rollout gate changelog
 
-## Unreleased
+## 2.4.0 — 2026-12-16
 
 ### Added
 
-- Policy field `require_evaluated_dimensions` (default `false`). When `true`, a required gate is satisfied only by passing rows that evaluated at least one coverage dimension; a `pass` with an empty `coverage.dimensions_evaluated` blocks with a reason naming the row. The default keeps the existing rule that `pass` alone satisfies a required gate; whether to flip it is an open owner decision (#507). The field is optional in typed `RolloutPolicy` literals.
+- Policy field `require_evaluated_dimensions` (default `false`). When `true`, a required gate is satisfied only by passing rows that evaluated at least one coverage dimension; a `pass` with an empty `coverage.dimensions_evaluated` blocks with a reason naming the row. The default keeps the existing rule that `pass` alone satisfies a required gate, so a policy written for 2.3.0 decides exactly as before. The default stays `false` in every 2.x release and is intended to become `true` in the next major; this changelog is where that change will be announced. The README section "`require_evaluated_dimensions`: compatibility and migration plan" explains how to opt in now and how to keep the current rule later (#507). The field is optional in typed `RolloutPolicy` literals.
 
 ### Changed
 
