@@ -6,6 +6,352 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-16
+
+A corrective release. It closes a fail-open in `escape-scan` on large diffs and
+adds one advisory subcommand. No command, flag, output stream or documented exit
+code changes. The Python distribution remains frozen at 1.4.0.
+
+**Check before upgrading:** a diff larger than a pipe buffer (about 64 KB on
+Linux) that contains a test-weakening pattern scanned clean (exit 0) on every
+earlier version. It now returns CHALLENGE (exit 1) or REFUSE (exit 2), as
+`SEMVER.md` has always documented. A pipeline that passed only because of the
+defect will stop there.
+
+### Added
+
+- **`signing-pins` subcommand — signing supply-chain pins.** The read-only,
+  stdlib-only gate reads `.github/workflows/` and refuses any signing action
+  (`sigstore/`, `slsa-framework/`, `actions/attest*`, names compared
+  case-insensitively) that is not pinned to a 40-character commit SHA, and any
+  `sigstore/cosign-installer` step without an exact `with.cosign-release`
+  (`vMAJOR.MINOR.PATCH`). Workflows it cannot read with certainty are reported
+  as unverifiable rather than passed. Advisory by default; `--strict` is
+  fail-closed. Also available from the vendored `scripts/audit-harness`
+  wrapper. No runtime dependency is added.
+
+### Fixed
+
+- **`escape-scan` no longer drops findings on large diffs.** Each pattern check
+  piped the diff into `grep -q`, which exits at its first match. With more than
+  a pipe buffer of input left unwritten, the writer died of SIGPIPE, `pipefail`
+  failed the pipeline, and the check read that as no match. A large diff with a
+  skip marker, a weakened threshold or an architecture-rule bypass scanned
+  clean. `pipefail` is now off for those checks only. Detection patterns,
+  severities and exit codes are unchanged; the fix also ships in the Rust
+  wrapper's bundled copy.
+
+## [3.0.0] - 2026-12-06
+
+The npm CLI and Rust wrapper change how CRAP scoring reports incomplete
+measurements. The Python distribution remains frozen at 1.4.0.
+
+### Changed
+
+- CRAP scoring reports ADVISORY with exit 2 for absent, failed, malformed or
+  incomplete measurement, rather than a measured PASS. Known method violations
+  remain FAIL/exit 1 even when another requested partition is unmeasured.
+  Deep audit validates child measurement provenance and keeps generated reports
+  outside the subject. Python nested functions, Go function identity and Rust
+  function spaces retain their individual measurement identity. Thresholds are
+  unchanged. Handle exit 2 as indeterminate and inspect the measurement details
+  before using the score to allow a rollout. See [migration notes](docs/migrations/measured-crap.md).
+
+### Fixed
+
+- Refuse resolved Semgrep policy binding for symlinked subject directories or
+  ancestors. Outside directory aliases can hide a real Git root from lexical
+  ancestry checks; clean reports now remain indeterminate under the existing
+  advisory/fail-closed policy. Scanner selection and finding severity are unchanged.
+
+- Bind Gitleaks and supported local Semgrep policy sources to hashed, bounded
+  before/after observations. Unresolved policy selection and changed inputs
+  cannot produce a clean pass; existing finding severity is preserved. Complex
+  Semgrep targeting remains explicitly unresolved rather than implying full
+  scanner configuration identity. No scanner rules are selected or provisioned.
+
+- Capture Gitleaks JSON in an exclusively owned temporary directory outside the
+  audited repository instead of depending on stdout report-path support. Ignore
+  scanner progress output, bound report reads to 16 MiB, and refuse missing,
+  malformed or inconsistent reports without exposing their contents. Existing
+  finding and fail-closed policy remains unchanged.
+
+- Bind skill-gate file-valued options and workspace-relative executable lookup,
+  and reject overflowing JSON numbers without losing advisory result output.
+
+- Ignore local Git replacement refs when preparing release assets, so the pinned
+  commit cannot label substituted installer or archive bytes. Refs bead
+  `bd_000-projects-k5e22.1`.
+
+- Stage vendored harness upgrades before replacing the existing installation,
+  preserving its tree and wrapper on failed downloads, invalid archives,
+  publication errors and catchable interruption. Refuse unsafe archive entries
+  and symlink destinations; retain recovery state after uncatchable termination.
+
+- Strict Istanbul validation recognizes the exact implicit-else branch sentinel
+  emitted by ast-v8-to-istanbul. The absent else arm has a counter and no source
+  span; its enclosing if and first arm must still have valid locations. Missing
+  statement/function locations, invalid counters and nonfinite columns remain
+  rejected. Refs bead `bd_000-projects-h08j.6.7`.
+
+### Added
+
+- Opt-in read-only `skill-gates` verifier for current local read/run/report
+  evidence, with existing bundle compatibility and offline falsification tests.
+
+- Add opt-in shared agent body/tool-list checks from a commit-pinned marketplace
+  module. Verify its source and license before loading; bind header/body to one
+  snapshot and retain distinct static errors, warnings and unmeasured results.
+
+- Extend opt-in published authoring/v1 conformance to MCP and hook envelopes,
+  embedded declarations and confined local JSON references. Bind exact input
+  snapshots, reject ambiguous declarations and preserve explicit unmeasured
+  results for unsupported inputs. Include 80 pinned upstream corpus cases.
+
+- Extend opt-in published authoring/v1 conformance to agent frontmatter and plugin
+  manifests, preserving default floors and validating 80 pinned upstream cases.
+
+- Opt-in published marketplace catalog conformance with content-pinned kernel
+  schemas, explicit unsupported-schema admission and upstream corpus parity.
+
+- Prepare installer release assets from an exact tag/commit, sign their checksum
+  manifest with the pinned release-workflow identity and verify private snapshots
+  before publication or consumer execution. Include offline identity, tamper and
+  filesystem-boundary tests. Signing assets remain unreleased; the verifier must
+  come from an independently trusted source. Refs bead `bd_000-projects-k5e22`.
+
+- Advisory native Node coverage collected alongside the existing Python
+  measurement run, using an isolated locked c8 provider. Exact source/report
+  inventories retain unexecuted files and reject incomplete or inconsistent
+  observations. Public CLI defaults, runtime dependencies and policy thresholds
+  are unchanged; Node AST complexity and mutation remain unmeasured. Refs bead
+  `bd_000-projects-0wvb`.
+
+- Strict TypeScript CRAP measurement through a caller-installed compiler, with
+  explicit function inventory and validated Istanbul file-statement coverage
+  proxy. Missing runtime evidence refuses completion; type-only files are
+  classified explicitly. Node, Python and Rust distributions bundle the helper;
+  no runtime dependency or consumer upgrade is added. Actual J-Rig test coverage
+  collection remains outstanding. Refs bead `bd_000-projects-h08j.6.7`.
+
+- Opt-in `crap --strict-measurement` with explicit source/test globs, Python
+  AST/Radon inventory reconciliation, validated coverage.py line evidence, and
+  requested/discovered/scored denominators. Incomplete measurement refuses to
+  pass; legacy defaults remain unchanged. File coverage is a function coverage
+  proxy rather than per-function coverage. Refs bead
+  `bd_000-projects-h08j.6.6`.
+
+## [2.0.0] - 2026-10-27
+
+### Changed
+
+- **Breaking:** release the accumulated security-scanner and wrapper corrections
+  under a major version, as `SEMVER.md` requires for changed existing failure
+  outcomes and text-output contracts. Fail-closed scanner runs now refuse
+  operationally incomplete required measurements; Python module dispatch
+  preserves gate failure exits. See [migration notes](docs/migration-2.0.0.md)
+  before upgrading pinned CI.
+- **Breaking:** currency reports preserve optional per-identity observation and
+  disposition evidence separately from retained references and checked dates. A
+  dated record covers 18 stale upstream identities without updating their dates,
+  baselines or compatibility status. Pending and indeterminate results remain
+  visible. The default text output changes; exact-text consumers must migrate
+  using [`docs/currency/MIGRATION-2.md`](docs/currency/MIGRATION-2.md). Refs
+  `compile-then-govern-8pg` (reverification still in progress).
+
+### Added
+
+- An advisory CI baseline measures canonical Python scripts and Python tests
+  using isolated, hash-locked coverage.py and Radon providers. Reports retain
+  source hashes, command results, line/branch coverage, complexity and a
+  file-coverage CRAP proxy; unavailable and partial measurements are explicit.
+  Other languages, mutation scores and blocking thresholds remain unmeasured
+  or undeclared. The public CLI and its no-provider golden remain unchanged.
+  Contributor commands and measurement limits are documented in
+  `tests/TESTING.md`. Refs bead `bd_000-projects-0wvb` (partial implementation).
+
+### Security
+
+- The private CI signing reconciler resolves Zod 4.6.7, correcting the affected
+  transitive resolution without changing the published zero-runtime-dependency
+  surface or the canonical kernel pin.
+
+- Refresh the development lockfile from `brace-expansion` 5.0.9 to 5.0.12,
+  removing the known brace-parser denial-of-service advisories reached through
+  ESLint and minimatch. Only that locked package changes; direct dependency
+  ranges and the published zero-runtime-dependency surface remain unchanged.
+  Refs bead `bd_000-projects-wcze.8`.
+
+### Fixed
+
+- The installer copies documentation from the selected release archive, keeping
+  README links usable; older archives without docs remain installable. Profile
+  and structural-conformance documentation distinguishes timestamps, classifier
+  versions and omitted semantic checks without changing existing CLI help.
+
+- Node CLI timeouts supervise a POSIX process group through TERM and the
+  subsequent bounded KILL cleanup even when its immediate shell exits first.
+  On Windows, a bounded `taskkill /T /F` request targets the child tree;
+  cleanup failures are reported explicitly. Normal command arguments and exit
+  codes are preserved. This is process supervision, not containment of commands
+  that deliberately detach into another session. Refs `compile-then-govern-c0r`.
+
+- The `iah` dashboard emitter carries kernel-valid in-toto statement arrays and
+  binds their complete canonical bytes, subjects, predicate types and row count
+  in signed metadata. Manifest assembly rejects payload or compatibility-body
+  drift; CI and the release emitter run interoperability and mutation contracts.
+  The private CI kernel stays pinned to 0.10.0 and tag-only publication is
+  unchanged. Refs bead `bd_000-projects-0s2a`.
+- The Python module entry point preserves failed-gate exit codes, and architecture
+  checks emit valid JSON when a failed checker reports no matching violations.
+  Behavioral fixtures now cover all five architecture dispatch routes, clean and
+  seeded bias results, and Python/Rust command/argument/exit passthrough. The tests
+  run in CI and `npm test`. Refs bead `bd_000-projects-wcze.5`.
+- CI actions use immutable commits; Actionlint and ShellCheck downloads are
+  verified before extraction. CI Python tools and kernel validators use payload
+  locks, and schema fixtures are committed rather than fetched from mutable
+  upstream refs. A tested CI policy rejects mutable actions and direct unverified
+  installs. Refs bead `bd_000-projects-wcze.3`.
+- Security scanner adapters distinguish findings from crashes, malformed reports,
+  and incomplete analysis. `scan --fail-closed` requires security gates marked
+  required or blocking in the profile, while default advisory behavior remains.
+  Evidence contains bounded counts and execution metadata instead of raw findings
+  or stderr, which may contain secrets or source snippets.
+- Syft emits validated JSON and an exact-byte digest. `--sbom-output` atomically
+  preserves the artifact outside the audited repository and records its URI;
+  required SBOM gates refuse missing or unwritable outputs. Invalid reports leave
+  existing artifacts untouched. Deterministic scanner contract tests run in the
+  existing scan suite. Refs bead `bd_000-projects-wcze.2`.
+
+## [1.5.1] - 2026-10-08
+
+Ships the 1.5.0 content to npm and crates.io. The `v1.5.0` tag and GitHub
+Release exist, but its release run failed before `npm publish`, so no
+registry carries 1.5.0; install 1.5.1.
+
+### Fixed
+
+- The release workflow now installs PyYAML and jsonschema (exact pins) before
+  `npm test`. The conform suite added in 1.5.0 parses SKILL.md frontmatter with
+  PyYAML; the release lane had neither package, so the `v1.5.0` tag run failed
+  13 conform cases and stopped before publishing. `.harness-hash` is re-pinned
+  for the workflow change and the version bump.
+
+## [1.5.0] - 2026-10-08
+
+First release since 1.4.0. The 1.5.0 version bump and the `scan --fail-closed`
+work were prepared on 2026-09-13 but never tagged or published; this release
+ships them together with everything merged since.
+
+### Added
+
+- **`emit-evidence --append-to BUNDLE` — assemble the Evidence Bundle the rollout
+  gate consumes.** Appends the unsigned Statement to a JSON array (created on the
+  first row), the plain-array form `intent-rollout-gate`'s `bundle-path` reads.
+  `scripts/bundle-append.py` validates every existing row and the new row: the
+  predicate against a frozen kernel `gate-result/v1` snapshot shipped at
+  `schemas/kernel-snapshot/` (a small keyword interpreter that refuses any
+  keyword it does not implement), the envelope against SPEC R8/R9. A duplicate
+  row id (gate_id) is refused; the write is atomic (temp file + rename) under an
+  exclusive lock, so every refusal leaves the bundle byte-identical. Refused with
+  `--output` or any signing flag. Contract suite:
+  `tests/emit-evidence/run-emit-evidence-tests.sh` (CI job
+  `emit-evidence-contract`), which also requires the snapshot to stay
+  byte-identical to the regression suite's kernel fixture and cross-checks rows
+  with `jsonschema`.
+
+- **`conform --tier marketplace` — full kernel skill-frontmatter validation.**
+  SKILL.md frontmatter can now be checked against the kernel's complete
+  `authoring/v1` skill-frontmatter contract (`@intentsolutions/core@0.11.0`):
+  the IS 8-field required set, strict SemVer `version`, the `allowed-tools`
+  string-or-array shape, and the three universal folds (deprecated fields,
+  reserved names and markup, the 1536-character description budget). The four
+  kernel files are vendored unmodified under `schemas/conform/kernel/` and
+  pinned by package version, tarball sha256 and per-file sha256 in `pin.json`;
+  a mismatch yields an indeterminate ADVISORY, never a verdict. The embedded
+  validator gains `$ref` (local `$id` registry, JSON pointers) and `not`; the
+  conform suite asserts it agrees with `jsonschema` on every in-repo SKILL
+  fixture (a one-off survey of 3,091 estate skills also found 0 disagreements;
+  that corpus is not committed). The default
+  tier stays `floor` (name + description), so existing consumers see the same
+  verdicts; adopt the strict check with `--tier marketplace --strict`.
+- **`install.sh` ships the conform schemas.** The vendoring installer now copies
+  `schemas/` (classify registry, conform floor schemas, pinned kernel subset)
+  into `.audit-harness/schemas/`, records a `schemas-sha256` line per file in
+  `PROVENANCE`, and its wrapper dispatches `classify` and `conform`. Before this,
+  a vendored install could only emit "bundled schema missing" ADVISORY rows.
+  `AUDIT_HARNESS_TARBALL_URL` overrides the tarball source (for example a
+  `file://` mirror) and is recorded in `PROVENANCE`. A new offline suite
+  (`tests/install/`) proves a fresh install runs `conform` with no network.
+
+- **`report-lineage` subcommand — deterministic Run/Grade/report verification.** The
+  read-only, stdlib-only gate validates J-Rig `unified-report/v1` and
+  `suite-report/v1` projections, recomputes summary and per-cell arithmetic,
+  checks selected Grader snapshot identity and unique per-cell `sample_index`
+  slots, and optionally cross-checks a suite against its `eval-suite/v1` audit
+  manifest. Failed/retried attempts may leave intentional index gaps; the gate
+  does not infer `target_n` from a report that does not declare it. Clean rows
+  now use the kernel-valid `audit-harness:ci:report-lineage` gate ID and carry
+  selected Grader identity, deterministic Run counts, report schema, and
+  sample-balance metadata for exact-byte promotion binding. Findings are
+  ADVISORY by default; `--strict` turns unverifiable or mismatched lineage into
+  FAIL. No SQLite, network, J-Rig import, or runtime dependency is introduced.
+
+- `scan --fail-closed` now makes OSV dependency measurement mandatory whenever
+  a supported lockfile or manifest exists. The gate emits honest
+  `NOT_APPLICABLE` only when no dependencies are declared, fails an unlocked
+  declared graph in required mode, separates vulnerability results from
+  scanner failures, records scanner/input/policy provenance, distinguishes
+  production, development-only, and unknown exposure, and blocks
+  production/unknown findings at a configurable severity threshold (HIGH by
+  default).
+- A shipped, checksum-pinned OSV-Scanner 2.5.1 installer for ephemeral CI
+  runners, plus deterministic golden coverage for clean, vulnerable,
+  unavailable, crashed, malformed, and not-applicable paths.
+
+### Changed
+
+- **Kernel currency and shadow detection:** the kernel-shadow gate now checks
+  both local re-declarations and dependency ranges that cannot resolve to the
+  current `@intentsolutions/core@0.10.0`. Its offline contract suite covers
+  the 0.x caret trap, lower-bound SemVer behavior, unknown-range surfacing,
+  and fail-closed lookup messaging. Release-time Evidence Bundle validation is
+  pinned to the same exact kernel version.
+
+- PyPI publishing is retired starting with this release. The
+  `intent-audit-harness` PyPI package remains frozen at `1.4.0`; npm is the
+  canonical distribution and crates.io remains an optional Rust wrapper.
+
+### Deprecated
+
+- **`emit-evidence --out`**: newly accepted, and deprecated on arrival. It behaves
+  exactly like the documented `--output` and prints a deprecation warning.
+  Downstream docs had advertised `--out`, which the script previously rejected as
+  an unknown flag; migrate to `--output`. A path flag given without a
+  value (`--input`, `--output`, `--out`, `--append-to`) now exits 1 instead of
+  aborting on an unbound variable.
+
+### Fixed
+
+- Root `npm test` now runs the aggregate deterministic suite instead of a
+  staged-diff command followed by `|| true`; `npm run check` is the contributor
+  gate for lint, tests, projection drift, and hash-manifest verification.
+- The self-pin denominator now includes delegated shell/Python test runners and
+  JSON policy schemas, closing routes that could weaken a suite or applicability
+  contract while leaving the pinned package command unchanged.
+- Root development dependencies now have a committed lockfile; CI and release
+  jobs use `npm ci` rather than resolving a fresh graph with `npm install`.
+- The release workflow is tag-only. The manual-dispatch path that could publish
+  arbitrary branch bytes without a matching version tag has been removed.
+
+### Security
+
+- Release and pull-request dependency lanes now install OSV-Scanner and execute
+  the harness fail-closed instead of accepting an unmeasured advisory result.
+- The 23-test signing-reconciler state-machine suite now runs in CI; it was
+  previously present but unwired despite protecting append-only Rekor outbox
+  and fail-closed persistence behavior.
+
 ## [1.4.0] - 2026-09-01
 
 ### Added
@@ -457,7 +803,12 @@ Initial release. Extracted from the `audit-tests` Claude Code skill v7.0.0 to en
 - **`audit-harness gherkin-lint`** — advisory Gherkin quality check.
 - **`audit-harness crap`** — CRAP (Complexity × Coverage) scorer for Python, JS/TS, Go, Rust.
 
-[Unreleased]: https://github.com/jeremylongshore/intent-audit-harness/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/jeremylongshore/intent-audit-harness/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/jeremylongshore/intent-audit-harness/compare/v3.0.0...v3.1.0
+[3.0.0]: https://github.com/jeremylongshore/intent-audit-harness/compare/v2.0.0...v3.0.0
+[2.0.0]: https://github.com/jeremylongshore/intent-audit-harness/compare/v1.5.1...v2.0.0
+[1.5.1]: https://github.com/jeremylongshore/intent-audit-harness/compare/v1.5.0...v1.5.1
+[1.5.0]: https://github.com/jeremylongshore/intent-audit-harness/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/jeremylongshore/intent-audit-harness/compare/v1.3.1...v1.4.0
 [1.2.2]: https://github.com/jeremylongshore/intent-audit-harness/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/jeremylongshore/intent-audit-harness/compare/v1.2.0...v1.2.1

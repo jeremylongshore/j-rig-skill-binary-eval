@@ -1,0 +1,56 @@
+{
+  "record": "feed-identity-comparison/v1",
+  "author_recorded": true,
+  "scope": "Historical extractor semantics only. Unsigned author observations; no current feed fetch, freshness, compatibility certification or October body reconstruction.",
+  "source_commit": "f47e52702434daf587e5ad9c6517dd0ecc10254f",
+  "extractor": {
+    "repository": "https://github.com/jeremylongshore/intent-eval-lab",
+    "commit": "dd42d4598b4ef1eadef143b31ef5eab1e2de6d13",
+    "path": "scripts/spec-drift-check.sh",
+    "sha256": "611ea9b0e9c7e07b3405bf8a29332861aad42164b960ab6d0b9dd6d8db072139"
+  },
+  "limitations": "October skills and Claude release raw bodies are unavailable. Older retained bodies are separately identified; only the MCP body matches the October raw digest. Selected elements are preserved for offline projection reproduction, not as complete feed snapshots.",
+  "identities": [
+    {
+      "identity": "skills-releases",
+      "retained_body_name": "skills-releases/20261001T092414Z.body",
+      "retained_body_sha256": "2577ae88cd215c1287f46675461a210e3b6b2de146d436426d24cee0b0847255",
+      "selected_feed_elements": [
+        "<id>tag:github.com,2008:https://github.com/anthropics/skills/releases</id>",
+        "<id>tag:github.com,2008:/anthropics/skills/commits/main</id>"
+      ],
+      "first_entry_elements": [
+        null,
+        "<id>tag:github.com,2008:Grit::Commit/8a1541c4a3ffa5a20a5a91de0dcf3f0bab1d1ef4</id>"
+      ],
+      "projection_sha256": "8ab0fc2a54fa7c0323e1585b61e53a5a6e8d9a98435134428bfd5b8624d41ae1",
+      "october_raw_body_match": false
+    },
+    {
+      "identity": "mcp-releases",
+      "retained_body_name": "mcp-releases/20260729T095801Z.body",
+      "retained_body_sha256": "3ba9bada7d91ec39f535e019d0ace2bb5b274cf11ca6ead1687a97d7678ff0ac",
+      "selected_feed_elements": [
+        "<id>tag:github.com,2008:https://github.com/modelcontextprotocol/modelcontextprotocol/releases</id>"
+      ],
+      "first_entry_elements": [
+        "<id>tag:github.com,2008:Repository/862570523/2026-07-28</id>"
+      ],
+      "projection_sha256": "1b180712c47fbf17e7bd4256a568508709ccd7240a6c32c18a5daffa3f962dad",
+      "october_raw_body_match": true
+    },
+    {
+      "identity": "claude-code-releases",
+      "retained_body_name": "claude-code-releases/20261001T092414Z.body",
+      "retained_body_sha256": "50b16eb98e07bcf3a44f3e9914cea13995405fd576cd8b35c5c0387bcf01d6d4",
+      "selected_feed_elements": [
+        "<id>tag:github.com,2008:https://github.com/anthropics/claude-code/releases</id>"
+      ],
+      "first_entry_elements": [
+        "<id>tag:github.com,2008:Repository/937253475/v2.1.286</id>"
+      ],
+      "projection_sha256": "556b4faba702ab3977637554457b52e4316ea37998bcc316fc5a5b27273afb54",
+      "october_raw_body_match": false
+    }
+  ]
+}
