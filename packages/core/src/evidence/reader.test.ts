@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { readBundle, composeStatement, writeBundle } from "./index.js";
+import { readBundle, composeStatement, writeBundle, serializeStatement } from "./index.js";
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -245,5 +245,60 @@ describe("readBundle", () => {
     const result = readBundle(path);
     expect(result.errors).toHaveLength(0);
     expect(result.rows).toHaveLength(2);
+  });
+
+  // Kernel 0.13.0 reader schemas: a bundle on disk may come from a producer on
+  // a later kernel minor. Every read form drops the unknown predicate field,
+  // and the write path still refuses to emit it.
+  describe("forward-compatible rows (reader schema)", () => {
+    const FUTURE_FIELD = "added_by_a_later_kernel_minor";
+    const futureRow = {
+      ...goodRow,
+      predicate: { ...goodRow.predicate, [FUTURE_FIELD]: "not known to this kernel" },
+    };
+    const brokenRow = {
+      ...goodRow,
+      predicate: { ...goodRow.predicate, [FUTURE_FIELD]: 1, commit_sha: "not-a-sha" },
+    };
+
+    function writeForms(row: unknown): string[] {
+      const array = join(tmpDir, "array.json");
+      writeFileSync(array, JSON.stringify([row]));
+      const single = join(tmpDir, "single.json");
+      writeFileSync(single, JSON.stringify(row));
+      const lines = join(tmpDir, "rows.jsonl");
+      writeFileSync(lines, JSON.stringify(row) + "\n");
+      const container = join(tmpDir, "container.json");
+      writeFileSync(container, JSON.stringify({ bundle_format: "json-array", rows: [row] }));
+      const dir = mkdtempSync(join(tmpDir, "rows-"));
+      writeFileSync(join(dir, "0001.json"), JSON.stringify(row));
+      return [array, single, lines, container, dir];
+    }
+
+    it("accepts an unknown top-level predicate field in every read form and drops it", () => {
+      for (const path of writeForms(futureRow)) {
+        const result = readBundle(path);
+        expect(result.errors, path).toEqual([]);
+        expect(result.rows, path).toEqual([goodRow]);
+        expect(Object.keys(result.rows[0]!.predicate), path).not.toContain(FUTURE_FIELD);
+      }
+    });
+
+    it("still reports a known-field violation as a row error in every read form", () => {
+      for (const path of writeForms(brokenRow)) {
+        const result = readBundle(path);
+        expect(result.rows, path).toEqual([]);
+        expect(result.errors, path).toHaveLength(1);
+        expect(result.errors[0]!.message, path).toContain("predicate.commit_sha");
+      }
+    });
+
+    it("the write path still rejects the row the read path accepts", () => {
+      const row = futureRow as unknown as typeof goodRow;
+      expect(() => serializeStatement(row)).toThrow(/Unrecognized key/);
+      expect(() =>
+        writeBundle([row], { format: "array", outputPath: join(tmpDir, "out.json") }),
+      ).toThrow(/Unrecognized key/);
+    });
   });
 });

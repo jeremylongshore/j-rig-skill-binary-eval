@@ -38,9 +38,28 @@ const result = decide(bundle, policy);
 1. v2 plain array of in-toto Statements (kernel `EvidenceBundlePayload`)
 2. v1 legacy container `{ "bundle_format": "json-array", "rows": [...] }`
 
-Row validation reuses `@j-rig/core`'s `EvidenceStatementSchema` (the kernel
-`@intentsolutions/core` gate-result/v1 statement schema plus j-rig's secondary
+Row validation reuses `@j-rig/core`'s `EvidenceStatementReaderSchema` (the kernel
+`@intentsolutions/core` gate-result/v1 reader statement schema plus j-rig's secondary
 cross-field invariants) — no schema is re-declared here.
+
+### Rows from a newer producer
+
+The gate reads rows it did not produce, so it validates them with the kernel's
+reader schema (`@intentsolutions/core` 0.13.0, bundled):
+
+- Every field the bundled kernel knows is checked exactly as a producer's
+  strict writer schema checks it, including the cross-field rules and the
+  subject binding. A violation is still a schema-invalid row and blocks.
+- A key the bundled kernel does not define in the `gate-result/v1` predicate
+  body (top level, `coverage`, or a `coverage_detail` entry) is dropped from the
+  parsed row. It is not an error and the decision never reads it. A producer on
+  a later kernel minor therefore does not block every rollout.
+- The in-toto envelope stays closed: an unknown key next to `_type`, `subject`,
+  `predicateType`, `predicate` or `extensions` is still schema-invalid.
+- Your input is not modified. Verify signatures over the original bytes.
+  `ParsedRow.statement` is the parsed row, without the dropped keys.
+
+Up to 2.3.0 an unknown predicate key made the row schema-invalid and blocked.
 
 ## Fail-closed semantics
 

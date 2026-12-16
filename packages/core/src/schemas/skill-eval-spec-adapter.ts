@@ -9,7 +9,7 @@ import { SkillEvalSpecSchema } from "./skill-eval-spec.js";
 import type { SkillEvalSpec } from "./skill-eval-spec.js";
 
 /** The kernel version this adapter emits and validates against. */
-export const SKILL_EVAL_SPEC_KERNEL_VERSION = "0.12.0" as const;
+export const SKILL_EVAL_SPEC_KERNEL_VERSION = "0.13.0" as const;
 
 /** Default mapping revision; change it whenever the projection semantics change. */
 export const SKILL_EVAL_SPEC_MAPPING_REVISION = "j-rig-skill-eval-to-eval-spec@2.0.0" as const;

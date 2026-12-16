@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@intentsolutions/core':
-        specifier: 0.12.1
-        version: 0.12.1
+        specifier: 0.13.0
+        version: 0.13.0
       '@sigstore/bundle':
         specifier: 5.0.1
         version: 5.0.1
@@ -31,8 +31,8 @@ packages:
     resolution: {integrity: sha512-GmzA9ckNokPypTg10pgpeHNQe7ph+iIKKmhKu3Ob9ANkswreCx7R3cKmY781K8QK3AqVL3xVh9A42JvIAbkkSA==}
     engines: {node: ^20.17.0 || >=22.9.0}
 
-  '@intentsolutions/core@0.12.1':
-    resolution: {integrity: sha512-aV1kyOtHFhrZgcjlDo0u89GFVXAx6HB8I8CMTUh4pTDe5/d40xPPulSaEIQmnLGnEuZodwsTdr+1+VoLCGeFKA==}
+  '@intentsolutions/core@0.13.0':
+    resolution: {integrity: sha512-L9dNtjIsjIRcH/rfu41uHbDc/KgCBOIQkbaPaJHTvYTPe2FUMIDWZjRnQouA+ERcEU3x2bpVQCr4m7p3HlM8CA==}
     engines: {node: '>=20.0.0', pnpm: '>=9.0.0'}
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
@@ -239,7 +239,7 @@ snapshots:
 
   '@gar/promise-retry@1.0.3': {}
 
-  '@intentsolutions/core@0.12.1':
+  '@intentsolutions/core@0.13.0':
     dependencies:
       zod: 4.6.7
 

@@ -15,13 +15,19 @@
  *      using the new required flags (P2 reader comment fix).
  *
  * All forms normalize to the same in-memory shape: EvidenceStatement[].
- * Each row is independently validated. R2 row-independence: a malformed row
+ * Each row is independently validated with the READER statement schema: a key
+ * the pinned kernel does not define in the gate-result/v1 predicate body is
+ * dropped from the returned row, never a reason to reject it. Known-field and
+ * invariant violations are still row errors. R2 row-independence: a malformed row
  * is reported but does not invalidate sibling rows; the caller decides how to
  * handle a partial-failure bundle.
  */
 import { readFileSync, openSync, fstatSync, closeSync, readdirSync } from "node:fs";
 import { resolve, extname, join } from "node:path";
-import { EvidenceStatementSchema, type EvidenceStatement } from "../schemas/evidence-bundle.js";
+import {
+  EvidenceStatementReaderSchema,
+  type EvidenceStatement,
+} from "../schemas/evidence-bundle.js";
 
 export interface ReadBundleResult {
   /** Successfully validated Statements. */
@@ -161,7 +167,10 @@ function validateRow(
   source: string,
   result: ReadBundleResult,
 ): void {
-  const check = EvidenceStatementSchema.safeParse(raw);
+  // Reader schema: this bundle came from disk, so it may have been written by
+  // a producer on a later kernel minor. Unknown predicate keys are dropped;
+  // every known field and invariant is still enforced.
+  const check = EvidenceStatementReaderSchema.safeParse(raw);
   if (check.success) {
     result.rows.push(check.data);
   } else {

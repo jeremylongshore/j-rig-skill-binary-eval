@@ -20,19 +20,34 @@
  *
  * Backward-compatible export aliases:
  *   `EvidenceStatementSchema` → kernel's EvidenceStatementSchema (+ j-rig secondary check)
+ *   `EvidenceStatementReaderSchema` → kernel's EvidenceStatementReaderSchema (+ the same check)
  *   `EvidenceBundleSchema`    → kernel's EvidenceBundlePayloadSchema (array form)
  *   `GateResultPredicateSchema` → kernel's GateResultV1Schema
  *   `PREDICATE_URI`           → kernel's GATE_RESULT_V1_URI (unchanged value)
  *   `STATEMENT_TYPE`          → kernel's IN_TOTO_STATEMENT_V1_TYPE (unchanged value)
  *   `GateResultEnum`          → kernel's GateDecisionSchema (now lowercase: pass/fail/advisory/error)
  *   `AdvisorySeverityEnum`    → kernel's AdvisorySeveritySchema
+ *
+ * WRITER vs READER (kernel 0.13.0, DR-064 rule (a) FORWARD):
+ *   - Code that validates a row J-Rig is about to emit or sign uses the WRITER
+ *     schemas (`EvidenceStatementSchema`, `GateResultV1Schema`,
+ *     `EvidenceBundlePayloadSchema`). They are closed-world: an unknown key fails.
+ *   - Code that validates a row it did not just produce (a bundle read from disk
+ *     or the network, a reviewed baseline, the rollout gate's input) uses the
+ *     READER schemas (`EvidenceStatementReaderSchema`, `GateResultV1ReaderSchema`,
+ *     `EvidenceBundlePayloadReaderSchema`). They enforce every known field and
+ *     invariant exactly as the writers do, and DROP unknown keys of the
+ *     gate-result/v1 predicate body from the parsed output instead of rejecting
+ *     the row. The in-toto envelope stays closed-world in both.
  */
 import { z } from "zod";
 
 // ── Kernel imports (primary schema authority) ──────────────────────────────
 export {
   EvidenceStatementSchema as KernelEvidenceStatementSchema,
+  EvidenceStatementReaderSchema as KernelEvidenceStatementReaderSchema,
   EvidenceBundlePayloadSchema,
+  EvidenceBundlePayloadReaderSchema,
   IN_TOTO_STATEMENT_V1_TYPE,
   type EvidenceStatement as KernelEvidenceStatement,
   type EvidenceBundlePayload,
@@ -40,6 +55,7 @@ export {
 
 export {
   GateResultV1Schema,
+  GateResultV1ReaderSchema,
   GateDecisionSchema,
   AdvisorySeveritySchema,
   ReplayFidelityLevelSchema,
@@ -54,8 +70,10 @@ export { InTotoSubjectSchema } from "@intentsolutions/core/validators/v1/evidenc
 
 import {
   EvidenceStatementSchema as KernelEvidenceStatementSchemaInternal,
+  EvidenceStatementReaderSchema as KernelEvidenceStatementReaderSchemaInternal,
   EvidenceBundlePayloadSchema,
   IN_TOTO_STATEMENT_V1_TYPE,
+  type EvidenceStatement as KernelEvidenceStatementInternal,
 } from "@intentsolutions/core/validators/v1/evidence-statement";
 import {
   GateResultV1Schema,
@@ -130,41 +148,65 @@ export type GateResultPredicate = z.infer<typeof GateResultV1Schema>;
  *
  * TODO(v3.0.0): remove backward-compat alias layer per DR-018 Option α one-cycle
  */
-export const EvidenceStatementSchema = KernelEvidenceStatementSchemaInternal.superRefine(
-  (stmt, ctx) => {
-    // Secondary behavioral cross-field invariant check (j-rig Option α retention).
-    // These mirror the kernel's I1 + I2 invariants exactly. Any disagreement
-    // between this check and the kernel is a bug in this check.
-    const subject0 = stmt.subject[0];
-    /* v8 ignore next -- .min(1) guarantees subject[0]; guard is for noUncheckedIndexedAccess */
-    if (subject0 === undefined) return;
+/**
+ * Secondary behavioral cross-field invariant check (j-rig Option α retention).
+ * It mirrors the kernel's I1 + I2 invariants exactly. Any disagreement between
+ * this check and the kernel is a bug in this check. Shared by the writer and
+ * the reader statement schemas so the two can never disagree about it.
+ */
+function checkSecondaryInvariants(stmt: KernelEvidenceStatementInternal, ctx: z.RefinementCtx) {
+  const subject0 = stmt.subject[0];
+  /* v8 ignore next -- .min(1) guarantees subject[0]; guard is for noUncheckedIndexedAccess */
+  if (subject0 === undefined) return;
 
-    // I1 — subject[0].name MUST equal predicate.gate_id
-    if (subject0.name !== stmt.predicate.gate_id) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["subject", 0, "name"],
-        message: "j-rig secondary check I1: subject[0].name must equal predicate.gate_id",
-      });
-    }
+  // I1 — subject[0].name MUST equal predicate.gate_id
+  if (subject0.name !== stmt.predicate.gate_id) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["subject", 0, "name"],
+      message: "j-rig secondary check I1: subject[0].name must equal predicate.gate_id",
+    });
+  }
 
-    // I2 — subject[0].digest.sha256 MUST equal predicate.input_hash without sha256: prefix
-    // No truthiness pre-check: the schema guarantees a 64-hex digest when
-    // parsing succeeds; if the digest were ever absent the invariant must
-    // FAIL rather than be silently skipped (fail-open) [f-jrig-core-5].
-    const SHA256_PREFIX_LEN = "sha256:".length;
-    if (subject0.digest.sha256 !== stmt.predicate.input_hash.slice(SHA256_PREFIX_LEN)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["subject", 0, "digest", "sha256"],
-        message:
-          "j-rig secondary check I2: subject[0].digest.sha256 must equal predicate.input_hash without sha256: prefix",
-      });
-    }
-  },
-);
+  // I2 — subject[0].digest.sha256 MUST equal predicate.input_hash without sha256: prefix
+  // No truthiness pre-check: the schema guarantees a 64-hex digest when
+  // parsing succeeds; if the digest were ever absent the invariant must
+  // FAIL rather than be silently skipped (fail-open) [f-jrig-core-5].
+  const SHA256_PREFIX_LEN = "sha256:".length;
+  if (subject0.digest.sha256 !== stmt.predicate.input_hash.slice(SHA256_PREFIX_LEN)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["subject", 0, "digest", "sha256"],
+      message:
+        "j-rig secondary check I2: subject[0].digest.sha256 must equal predicate.input_hash without sha256: prefix",
+    });
+  }
+}
+
+export const EvidenceStatementSchema =
+  KernelEvidenceStatementSchemaInternal.superRefine(checkSecondaryInvariants);
 
 export type EvidenceStatement = z.infer<typeof EvidenceStatementSchema>;
+
+/**
+ * EvidenceStatement READER schema — the kernel's `EvidenceStatementReaderSchema`
+ * plus the same j-rig secondary check as the writer.
+ *
+ * Use it for every row J-Rig did not just produce itself: a bundle read from
+ * disk or the network, a reviewed regression baseline, the rollout gate's
+ * input. A key the pinned kernel does not define in the gate-result/v1
+ * predicate body (top level, `coverage`, `coverage_detail[]`) is DROPPED from
+ * the parsed output instead of failing the row, so a row signed by a producer
+ * on a later kernel minor still reads. Every known field and cross-field
+ * invariant is enforced exactly as on the writer, and the in-toto envelope
+ * stays closed-world. The input value is never modified, so a signature check
+ * over the original bytes is unaffected.
+ *
+ * Never use it to validate what J-Rig is about to emit or sign: that is the
+ * writer schema's job (`EvidenceStatementSchema`).
+ */
+export const EvidenceStatementReaderSchema =
+  KernelEvidenceStatementReaderSchemaInternal.superRefine(checkSecondaryInvariants);
 
 /**
  * Subject shape — backward-compatible alias for the kernel's `InTotoSubjectSchema`.
@@ -195,11 +237,12 @@ export type EvidenceBundle = z.infer<typeof EvidenceBundlePayloadSchema>;
  * Legacy v1 bundle container form `{ bundle_format: "json-array", rows: [...] }`.
  * Preserved for backward-compatible read paths (reader.ts can still parse old
  * files written by v1). NOT recommended for new emit paths — use plain array.
+ * It is a read-only form, so its rows use the reader statement schema.
  */
 export const LegacyBundleContainerSchema = z
   .object({
     bundle_format: z.literal("json-array"),
-    rows: z.array(EvidenceStatementSchema),
+    rows: z.array(EvidenceStatementReaderSchema),
   })
   .strict();
 export type LegacyBundleContainer = z.infer<typeof LegacyBundleContainerSchema>;

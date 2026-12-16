@@ -22,7 +22,7 @@ with Refiner. The following package changes are on main after that release.
   and usage receipts for proposal, scoring and assessment calls.
 - [Refiner Core](packages/refiner-core/CHANGELOG.md) adds capability coverage,
   optimizer experiment and evaluation usage contracts, and cost policy and
-  ledger primitives. Its baseline kernel comparison now uses 0.12.0.
+  ledger primitives. Its baseline kernel comparison now uses 0.13.0.
 
 ### Nightly evaluation
 

@@ -15,11 +15,20 @@
  *   - for gates outside that list: row declaring `ground_truth: false` (unless require_ground_truth=false) → block
  *   - invalid policy → block
  *
- * Row validation reuses `@j-rig/core`'s `EvidenceStatementSchema` (which is
- * the kernel `@intentsolutions/core` gate-result/v1 statement schema plus
+ * Row validation reuses `@j-rig/core`'s `EvidenceStatementReaderSchema` (the
+ * kernel `@intentsolutions/core` gate-result/v1 READER statement schema plus
  * j-rig's secondary cross-field invariants). No schema is re-declared here.
+ *
+ * The gate reads rows someone else produced and signed, so it validates with
+ * the reader form: every field and cross-field invariant the bundled kernel
+ * knows is enforced exactly as a producer's writer schema enforces it, and a
+ * key the bundled kernel does not define in the gate-result/v1 predicate body
+ * is DROPPED from the parsed row instead of making the row schema-invalid.
+ * The gate therefore never acts on a field it does not understand, and a
+ * producer on a later kernel minor does not block every rollout. The in-toto
+ * envelope stays closed-world. The caller's input is never modified.
  */
-import { EvidenceStatementSchema, type EvidenceStatement } from "@j-rig/core";
+import { EvidenceStatementReaderSchema, type EvidenceStatement } from "@j-rig/core";
 import { RolloutPolicySchema, type RolloutPolicyInput } from "./policy.js";
 
 /** Gate decisions already validated by the kernel-backed statement schema. */
@@ -50,8 +59,10 @@ export interface ParseBundleResult {
  *   1. v2 plain array of statements (kernel `EvidenceBundlePayload`)
  *   2. v1 legacy container `{ bundle_format: "json-array", rows: [...] }`
  *
- * Every row is validated independently against `EvidenceStatementSchema`;
+ * Every row is validated independently against `EvidenceStatementReaderSchema`;
  * a malformed row is reported with its index and does not hide sibling rows.
+ * `ParsedRow.statement` holds the parsed row: unknown predicate keys are absent
+ * from it.
  */
 export function parseBundle(input: unknown): ParseBundleResult {
   if (Array.isArray(input)) {
@@ -84,7 +95,7 @@ export function parseBundle(input: unknown): ParseBundleResult {
 }
 
 function validateRow(raw: unknown, index: number): ParsedRow {
-  const check = EvidenceStatementSchema.safeParse(raw);
+  const check = EvidenceStatementReaderSchema.safeParse(raw);
   if (check.success) {
     return { index, statement: check.data, error: null };
   }

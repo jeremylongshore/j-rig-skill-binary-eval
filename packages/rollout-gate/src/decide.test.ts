@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { PREDICATE_URI, STATEMENT_TYPE, type GateResult } from "@j-rig/core";
+import {
+  EvidenceStatementSchema,
+  PREDICATE_URI,
+  STATEMENT_TYPE,
+  type GateResult,
+} from "@j-rig/core";
 import { decide, decideAuthenticated, parseBundle } from "./index.js";
 import type { RolloutPolicyInput } from "./policy.js";
 
@@ -459,5 +464,84 @@ describe("decide — require_evaluated_dimensions (j-rig #507)", () => {
       require_evaluated_dimensions: true,
     });
     expect(result.decision).toBe("block");
+  });
+});
+
+// The gate reads rows it did not produce, so it validates with the kernel's
+// reader schema (Core 0.13.0, DR-064 rule (a) FORWARD): a predicate field added
+// by a later kernel minor is dropped, never a reason to block, and never read.
+describe("decide — forward-compatible rows (reader schema)", () => {
+  const FUTURE_FIELD = "added_by_a_later_kernel_minor";
+  function futureRow(extra: Record<string, unknown> = {}) {
+    const row = makeStatement() as { predicate: Record<string, unknown> };
+    row.predicate = { ...row.predicate, [FUTURE_FIELD]: { anything: true }, ...extra };
+    return row;
+  }
+
+  it("accepts a row with one unknown top-level predicate field and drops it", () => {
+    const input = futureRow();
+    const parsed = parseBundle([input]);
+    expect(parsed.rows[0]!.error).toBeNull();
+    const statement = parsed.rows[0]!.statement!;
+    expect(statement).toEqual(makeStatement());
+    expect(Object.keys(statement.predicate)).not.toContain(FUTURE_FIELD);
+    // The caller's bundle is not modified.
+    expect(Object.keys(input.predicate)).toContain(FUTURE_FIELD);
+  });
+
+  it("decides on that row exactly as on the same row without the field", () => {
+    for (const run of [decide, decideAuthenticated]) {
+      expect(run([futureRow()], BASE_POLICY)).toEqual(run([makeStatement()], BASE_POLICY));
+      expect(run([futureRow()], BASE_POLICY).decision).toBe("allow");
+      const container = { bundle_format: "json-array", rows: [futureRow()] };
+      expect(run(container, BASE_POLICY).decision).toBe("allow");
+    }
+  });
+
+  it("writer validation still rejects the row the gate accepts", () => {
+    const check = EvidenceStatementSchema.safeParse(futureRow());
+    expect(check.success).toBe(false);
+    if (!check.success)
+      expect(check.error.issues.some((i) => i.code === "unrecognized_keys")).toBe(true);
+  });
+
+  it("still blocks a known-field violation, with or without an unknown field", () => {
+    for (const run of [decide, decideAuthenticated]) {
+      for (const extra of [
+        { commit_sha: "not-a-sha" },
+        { gate_decision: "NOT_APPLICABLE" },
+        { gate_decision: "advisory", advisory_severity: undefined },
+        { coverage: { dimensions_evaluated: "lines", dimensions_skipped: [] } },
+      ]) {
+        const result = run([futureRow(extra)], BASE_POLICY);
+        expect(result.decision).toBe("block");
+        expect(result.evaluated.rows[0]).toMatchObject({ valid: false, blocking: true });
+        expect(result.reasons[0]).toContain("schema-invalid row at index 0");
+      }
+    }
+  });
+
+  it("still blocks a row whose subject does not match its predicate", () => {
+    const row = futureRow() as { predicate: Record<string, unknown>; subject: unknown };
+    row.subject = [{ name: "audit-harness:ci:other-gate", digest: { sha256: SHA } }];
+    expect(decide([row], BASE_POLICY).decision).toBe("block");
+  });
+
+  it("keeps the in-toto envelope closed-world: an unknown envelope key blocks", () => {
+    const result = decide([{ ...makeStatement(), signed_by: "someone" }], BASE_POLICY);
+    expect(result.decision).toBe("block");
+    expect(result.reasons[0]).toContain("schema-invalid row at index 0");
+  });
+
+  it("drops unknown coverage keys, so require_evaluated_dimensions reads only known ones", () => {
+    const policy = { ...BASE_POLICY, require_evaluated_dimensions: true };
+    const empty = futureRow({
+      coverage: { dimensions_evaluated: [], dimensions_skipped: ["lines"], also_evaluated: ["x"] },
+    });
+    expect(decide([empty], policy).decision).toBe("block");
+    const evaluated = futureRow({
+      coverage: { dimensions_evaluated: ["lines"], dimensions_skipped: [], also_evaluated: [] },
+    });
+    expect(decide([evaluated], policy).decision).toBe("allow");
   });
 });

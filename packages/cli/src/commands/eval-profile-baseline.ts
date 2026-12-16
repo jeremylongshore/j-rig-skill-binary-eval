@@ -1,5 +1,5 @@
 import {
-  EvidenceStatementSchema,
+  EvidenceStatementReaderSchema,
   isFunctionallyExecuted,
   selectCriteriaForTestCase,
   type JudgmentResult,
@@ -10,7 +10,10 @@ import { TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
 export function readProfiledStatement(raw: unknown) {
   if (!Array.isArray(raw) || raw.length !== 1)
     throw new Error("--regression-baseline requires one reviewed profiled rollout Statement");
-  const statement = EvidenceStatementSchema.parse(raw[0]);
+  // Reader schema: the baseline is a reviewed Statement from an earlier run,
+  // possibly written by a later CLI. Unknown predicate keys are dropped; every
+  // known field and invariant is still enforced.
+  const statement = EvidenceStatementReaderSchema.parse(raw[0]);
   const predicate = statement.predicate;
   const meta = predicate.metadata;
   const identity = meta?.execution_capability_profile as

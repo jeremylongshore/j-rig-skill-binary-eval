@@ -68,6 +68,16 @@ test("rejects malformed, empty and legacy payloads before signing", () => {
     assert.throws(() => statementBytes(value));
 });
 
+test("signing keeps the strict writer schema: an unknown predicate field is refused", () => {
+  // Readers drop a field they do not know (Core reader schemas). A producer must
+  // never sign one: the row would claim a field this kernel version cannot check.
+  const unknownField = [
+    { ...payload[0], predicate: { ...payload[0]!.predicate, added_by_a_later_kernel_minor: 1 } },
+  ];
+  assert.throws(() => statementBytes(unknownField), /unrecognized_keys/);
+  assert.equal(statementBytes(payload).length, 1);
+});
+
 test("private signing requires explicit external key identity and supported primitive", () => {
   assert.throws(() => privateBuilder(pem, ""), /key hint/);
   const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 });

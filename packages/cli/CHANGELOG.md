@@ -35,6 +35,14 @@
 
 ### Changed
 
+- Depend on `@intentsolutions/core` 0.13.0 (was 0.11.0 in 0.5.1). Evidence the
+  CLI reads but did not just produce is validated with the kernel's reader
+  schemas: the profiled `--regression-baseline` Statement, and the bundled
+  `readBundle`. A `gate-result/v1` predicate key the pinned kernel does not
+  define is dropped instead of rejecting the row; every known field and
+  cross-field rule is still enforced. Everything the CLI writes or signs keeps
+  the strict writer schemas. See #505.
+
 - Connect optimize failure analysis to stored Refiner experiments with explicit target mapping and source validation. Refs `bd_000-projects-214c.17` / #401.
 
 ## [0.5.1] - 2026-10-19
