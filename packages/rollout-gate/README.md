@@ -24,6 +24,7 @@ const policy = parsePolicy({
   descriptive_metadata_gates: [],          // exact gate IDs only; default: []
   forbid_providers: ["stub"],             // default: ["stub"]; [] turns it off
   require_ground_truth: true,             // default: true
+  require_evaluated_dimensions: false,    // default: false
 });
 
 const result = decide(bundle, policy);
@@ -53,6 +54,7 @@ contributing reason listed:
 | Schema-invalid row | block, citing the row index |
 | Required gate pattern matches no row | block |
 | Required gate matched but any matched row is not `pass` | block |
+| Required gate matched by a `pass` row whose `coverage.dimensions_evaluated` is empty, when `require_evaluated_dimensions: true` | block |
 | Any row with a forbidden decision (`fail` + `error` by default) | block |
 | Advisory row when `advisory_blocks: true` | block |
 | Row matching no required pattern when `allow_unknown_gates: false` | block |

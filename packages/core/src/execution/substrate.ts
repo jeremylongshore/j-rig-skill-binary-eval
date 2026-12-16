@@ -20,6 +20,12 @@ export const EvalTaskSchema = z.object({
   description: z.string().min(1).optional(),
   input: z.unknown().optional(),
   tags: z.array(z.string().min(1)).default([]),
+  /**
+   * Saturation ceiling for this task's report cells, with the same meaning and
+   * range as the skill spec's `headroom_ceiling`. Omitted = the 0.95 runtime
+   * default. Reported beside results, never inside a rollout decision.
+   */
+  headroom_ceiling: z.number().gt(0).max(1).optional(),
 });
 
 export type EvalTask = z.infer<typeof EvalTaskSchema>;

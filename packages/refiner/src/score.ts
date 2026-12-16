@@ -368,14 +368,15 @@ function extractItemResults(
  * `behavioral` is the kernel-pinned Pareto-dominant dimension: its `value` is the
  * pass_rate, its `n` is the criteria count, and its `variance` is the
  * Bernoulli-proportion variance p(1-p) (the natural variance of a pass/fail
- * proportion — feeds the acceptance gate's significance test). `pass_count` is a
+ * proportion), and it is flagged `binomial` so the acceptance gate tests it with
+ * an interval that stays honest when every rollout passes or fails. `pass_count` is a
  * deterministic companion dim (variance 0) so the record is multi-dimensional
  * (Goodhart-resistant per AC-3), never a bare scalar.
  */
 function mapToScoreRecord(doc: SkillDoc, evalSet: EvalSet, card: JRigScoreCard): ScoreRecord {
   const n = card.total_criteria;
   const p = card.pass_rate;
-  const behavioral: ScoreDimension = { value: p, variance: p * (1 - p), n };
+  const behavioral: ScoreDimension = { value: p, variance: p * (1 - p), n, binomial: true };
   const passCount: ScoreDimension = { value: card.passed, variance: 0, n };
   const adversarialIds = new Set(
     evalSet.items
@@ -401,6 +402,7 @@ function mapToScoreRecord(doc: SkillDoc, evalSet: EvalSet, card: JRigScoreCard):
               value: adversarialRate,
               variance: adversarialRate * (1 - adversarialRate),
               n: adversarialN,
+              binomial: true,
             },
           }
         : {}),

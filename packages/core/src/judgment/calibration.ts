@@ -1,4 +1,9 @@
-import type { JudgeProvider, GoldenCase, CalibrationResult } from "./types.js";
+import type {
+  JudgeProvider,
+  GoldenCase,
+  CalibrationResult,
+  CriterionCalibration,
+} from "./types.js";
 import { DEFAULT_JUDGE_TIMEOUT_MS } from "./engine.js";
 
 /**
@@ -6,14 +11,17 @@ import { DEFAULT_JUDGE_TIMEOUT_MS } from "./engine.js";
  *
  * Golden cases are known-correct judgments that the judge should reproduce.
  * This catches judge drift, prompt regression, and model-specific biases.
+ *
+ * Results are reported per criterion only. Accuracy pooled across criteria
+ * would let a judge that is reliable on easy criteria mask one that is not
+ * (DR-103 C3), so no pooled figure exists. An empty golden set yields no
+ * criteria, which proves nothing and satisfies no threshold.
  */
 export async function runCalibration(
   goldenCases: GoldenCase[],
   provider: JudgeProvider,
 ): Promise<CalibrationResult> {
-  let correct = 0;
-  let incorrect = 0;
-  let unsure = 0;
+  const counts = new Map<string, Omit<CriterionCalibration, "accuracy">>();
   const mismatches: CalibrationResult["mismatches"] = [];
 
   for (const golden of goldenCases) {
@@ -25,17 +33,23 @@ export async function runCalibration(
       { timeout_ms: DEFAULT_JUDGE_TIMEOUT_MS },
     );
 
+    const tally = counts.get(golden.criterion_id) ?? {
+      total: 0,
+      correct: 0,
+      incorrect: 0,
+      unsure: 0,
+    };
+    tally.total++;
     if (verdict === "unsure") {
-      unsure++;
-      mismatches.push({
-        criterion_id: golden.criterion_id,
-        expected: golden.expected_verdict,
-        actual: verdict,
-      });
+      tally.unsure++;
     } else if (verdict === golden.expected_verdict) {
-      correct++;
+      tally.correct++;
     } else {
-      incorrect++;
+      tally.incorrect++;
+    }
+    counts.set(golden.criterion_id, tally);
+
+    if (verdict !== golden.expected_verdict) {
       mismatches.push({
         criterion_id: golden.criterion_id,
         expected: golden.expected_verdict,
@@ -44,16 +58,9 @@ export async function runCalibration(
     }
   }
 
-  const total = goldenCases.length;
-  return {
-    total,
-    correct,
-    incorrect,
-    unsure,
-    // Fail CLOSED on an empty golden set: zero cases proves nothing about
-    // judge accuracy, so it must not report 100% and silently satisfy any
-    // calibration threshold a caller applies.
-    accuracy: total > 0 ? correct / total : 0,
-    mismatches,
-  };
+  const by_criterion: Record<string, CriterionCalibration> = {};
+  for (const [criterionId, tally] of counts) {
+    by_criterion[criterionId] = { ...tally, accuracy: tally.correct / tally.total };
+  }
+  return { by_criterion, mismatches };
 }

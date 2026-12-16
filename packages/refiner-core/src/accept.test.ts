@@ -215,3 +215,67 @@ describe("accept — saturated-baseline (000-docs/043, htjt.27)", () => {
     expect(accept(base, cand)).toEqual({ accepted: false, reason: "no-behavioral-improvement" });
   });
 });
+
+/** Pass proportion of `passed` out of `n` trials, as the scorer emits it. */
+function rate(passed: number, n: number): ScoreDimension {
+  const p = passed / n;
+  return { value: p, variance: p * (1 - p), n, binomial: true };
+}
+
+describe("isSignificantImprovement — binomial pass rates (Fisher's exact test)", () => {
+  it("does not treat zero sample variance at the boundary as certainty", () => {
+    // p(1-p) is 0 for both arms, so the z-test path would call any gain significant.
+    expect(isSignificantImprovement(rate(1, 1), rate(0, 1))).toBe(false); // p = 0.5
+    expect(isSignificantImprovement(rate(2, 2), rate(0, 1))).toBe(false); // p = 1/3
+    expect(isSignificantImprovement(rate(10, 10), rate(9, 10))).toBe(false); // p = 0.5
+  });
+
+  it("accepts a boundary gain once the samples support it", () => {
+    expect(isSignificantImprovement(rate(3, 3), rate(0, 3))).toBe(true); // p = 0.05 exactly
+    expect(isSignificantImprovement(rate(4, 4), rate(0, 4))).toBe(true); // p ≈ 0.014
+    expect(isSignificantImprovement(rate(10, 10), rate(0, 10))).toBe(true);
+    expect(isSignificantImprovement(rate(20, 20), rate(15, 20))).toBe(true); // p ≈ 0.024
+  });
+
+  it("matches the exact test away from the boundary", () => {
+    expect(isSignificantImprovement(rate(18, 20), rate(10, 20))).toBe(true); // p ≈ 0.007
+    expect(isSignificantImprovement(rate(11, 20), rate(10, 20))).toBe(false); // p = 0.5
+    expect(isSignificantImprovement(rate(10, 10), rate(6, 10))).toBe(true); // p ≈ 0.043
+    expect(isSignificantImprovement(rate(10, 10), rate(6, 10), 0.01)).toBe(false);
+  });
+
+  it("stays finite for large samples", () => {
+    expect(isSignificantImprovement(rate(1200, 2000), rate(1100, 2000))).toBe(true);
+    expect(isSignificantImprovement(rate(1010, 2000), rate(1000, 2000))).toBe(false);
+  });
+
+  it("never counts a pass rate compared with another kind of dimension as an improvement", () => {
+    expect(isSignificantImprovement(rate(10, 10), det(0))).toBe(false);
+    expect(isSignificantImprovement(det(1), rate(0, 10))).toBe(false);
+  });
+
+  it("refuses a binomial value that is not a whole count over n", () => {
+    const malformed: ScoreDimension = { value: 0.55, variance: 0.2475, n: 10, binomial: true };
+    expect(() => isSignificantImprovement(malformed, rate(0, 10))).toThrow(RangeError);
+    const fractionalN: ScoreDimension = { value: 1, variance: 0, n: 2.5, binomial: true };
+    expect(() => isSignificantImprovement(fractionalN, rate(0, 10))).toThrow(RangeError);
+    const outOfRange: ScoreDimension = { value: 1.5, variance: 0, n: 2, binomial: true };
+    expect(() => isSignificantImprovement(outOfRange, rate(0, 10))).toThrow(RangeError);
+  });
+
+  it("never finds an improvement on an empty sample", () => {
+    const empty: ScoreDimension = { value: 1, variance: 0, n: 0, binomial: true };
+    expect(isSignificantImprovement(empty, rate(0, 10))).toBe(false);
+  });
+
+  it("rejects a 1/1 over 0/1 behavioral gain through accept()", () => {
+    const v1 = record(SKILL_V1, { behavioral: rate(0, 1) });
+    const v2 = record(SKILL_V2, { behavioral: rate(1, 1) });
+    expect(accept(v1, v2)).toEqual({ accepted: false, reason: "no-behavioral-improvement" });
+  });
+
+  it("keeps the fail-closed regression test at the boundary", () => {
+    // Regression still uses the z-test, so any drop from 1/1 to 0/1 regresses.
+    expect(isSignificantRegression(rate(0, 1), rate(1, 1))).toBe(true);
+  });
+});

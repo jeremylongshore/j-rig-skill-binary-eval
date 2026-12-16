@@ -52,13 +52,25 @@ export const RolloutPolicySchema = z
      * deterministic gate, for example) is not affected. Default: true.
      */
     require_ground_truth: z.boolean().default(true),
+    /**
+     * When true, a required gate is satisfied only by a passing row that
+     * evaluated at least one coverage dimension: a `pass` whose
+     * `coverage.dimensions_evaluated` is empty (nothing was checked) leaves
+     * the requirement unmet. Default: false, which keeps the existing rule
+     * that `gate_decision: "pass"` alone satisfies a required gate. Whether
+     * the default should become true is an open owner decision (j-rig #507).
+     */
+    require_evaluated_dimensions: z.boolean().default(false),
   })
   .strict();
 
 type ResolvedPolicy = z.output<typeof RolloutPolicySchema>;
 /** Keeps existing typed policy literals valid while accepting exact IDs as plain strings. */
-export type RolloutPolicy = Omit<ResolvedPolicy, "descriptive_metadata_gates"> &
-  Pick<RolloutPolicyInput, "descriptive_metadata_gates">;
+export type RolloutPolicy = Omit<
+  ResolvedPolicy,
+  "descriptive_metadata_gates" | "require_evaluated_dimensions"
+> &
+  Pick<RolloutPolicyInput, "descriptive_metadata_gates" | "require_evaluated_dimensions">;
 /** Accepted input shape (optional knobs may be omitted). */
 export type RolloutPolicyInput = z.input<typeof RolloutPolicySchema>;
 

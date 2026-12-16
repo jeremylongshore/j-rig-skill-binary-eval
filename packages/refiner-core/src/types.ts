@@ -70,6 +70,15 @@ export interface ScoreDimension {
   readonly variance: number;
   /** Number of samples behind the estimate (eval-set rollouts). >= 1. */
   readonly n: number;
+  /**
+   * `true` when `value` is a pass proportion over `n` pass/fail outcomes.
+   * Its sample variance p(1-p) is 0 whenever every outcome passed or every
+   * outcome failed, which says nothing about certainty at small n, so the
+   * acceptance gate tests improvement on such a dimension with Fisher's exact
+   * test instead of the variance. Omit it for a dimension scored
+   * deterministically on fixed input, whose variance really is 0.
+   */
+  readonly binomial?: true;
 }
 
 /**

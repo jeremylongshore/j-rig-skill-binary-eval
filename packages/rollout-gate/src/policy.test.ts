@@ -11,6 +11,7 @@ describe("parsePolicy", () => {
     expect(policy.allow_unknown_gates).toBe(true);
     expect(policy.forbid_providers).toEqual(["stub"]);
     expect(policy.require_ground_truth).toBe(true);
+    expect(policy.require_evaluated_dimensions).toBe(false);
   });
 
   it("preserves existing fully annotated policy literals", () => {
@@ -84,5 +85,29 @@ describe("parsePolicy", () => {
   it("RolloutPolicySchema is exported and parses the same input", () => {
     const check = RolloutPolicySchema.safeParse({ required_gates: ["a:ci:b"] });
     expect(check.success).toBe(true);
+  });
+});
+
+describe("require_evaluated_dimensions", () => {
+  it("accepts an explicit boolean and rejects other types", () => {
+    expect(
+      parsePolicy({ required_gates: ["a:ci:b"], require_evaluated_dimensions: true })
+        .require_evaluated_dimensions,
+    ).toBe(true);
+    expect(() =>
+      parsePolicy({ required_gates: ["a:ci:b"], require_evaluated_dimensions: "yes" }),
+    ).toThrow();
+  });
+
+  it("stays optional in typed RolloutPolicy literals", () => {
+    const literal: RolloutPolicy = {
+      required_gates: ["a:ci:b"],
+      forbid_decisions: ["fail", "error"],
+      advisory_blocks: false,
+      allow_unknown_gates: true,
+      forbid_providers: ["stub"],
+      require_ground_truth: true,
+    };
+    expect(parsePolicy(literal).require_evaluated_dimensions).toBe(false);
   });
 });

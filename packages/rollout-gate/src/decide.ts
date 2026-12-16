@@ -8,6 +8,8 @@
  *   - empty bundle → block
  *   - missing required gate → block
  *   - required gate present but not passing → block
+ *   - with require_evaluated_dimensions: required gate passing without
+ *     evaluating any coverage dimension → block
  *   - forbidden decision (`fail` / `error` by default) anywhere → block
  *   - for gates outside descriptive_metadata_gates: row from a forbidden provider (`stub` by default) → block
  *   - for gates outside that list: row declaring `ground_truth: false` (unless require_ground_truth=false) → block
@@ -131,6 +133,7 @@ export interface DecideResult {
  * Decide whether a rollout is allowed. `allow` requires ALL of:
  *   - well-formed, non-empty bundle with every row schema-valid
  *   - every `required_gates` pattern matched by ≥1 row, all matched rows pass
+ *     (and, with `require_evaluated_dimensions`, each evaluated ≥1 dimension)
  *   - zero rows with a forbidden decision (`fail` + `error` by default)
  *   - zero advisory rows when `advisory_blocks` is set
  *   - zero unknown-gate rows when `allow_unknown_gates` is false
@@ -299,6 +302,20 @@ function evaluatePolicy(
             .join(", ")})`,
       );
       continue;
+    }
+
+    if (resolved.require_evaluated_dimensions) {
+      const nothingEvaluated = matched.filter(
+        (r) => r.statement.predicate.coverage.dimensions_evaluated.length === 0,
+      );
+      if (nothingEvaluated.length > 0) {
+        evaluatedRequired.push({ pattern, status: "not-passing", matched_gate_ids: matchedIds });
+        reasons.push(
+          `required gate '${pattern}' passed without evaluating any coverage dimension ` +
+            `(${nothingEvaluated.map((r) => `'${r.statement.predicate.gate_id}'`).join(", ")})`,
+        );
+        continue;
+      }
     }
 
     evaluatedRequired.push({ pattern, status: "pass", matched_gate_ids: matchedIds });

@@ -59,6 +59,7 @@ describe("fresh item-level scoring evidence", () => {
       value: 0.5,
       variance: 0.25,
       n: 2,
+      binomial: true,
     });
     expect(result.itemResults).toEqual([
       { itemId: "case-0", passed: true },
@@ -221,6 +222,7 @@ describe("score() adapter — delegates to `j-rig eval` (build-order step 5)", (
     expect(record.behavioral.n).toBe(4);
     // Bernoulli-proportion variance p(1-p) for the significance test.
     expect(record.behavioral.variance).toBeCloseTo(0.75 * 0.25, 6);
+    expect(record.behavioral.binomial).toBe(true);
     // Multi-dimensional (Goodhart-resistant): a deterministic companion dim.
     expect(record.dimensions.pass_count).toEqual({ value: 3, variance: 0, n: 4 });
     expect(record.dimensions.behavioral).toEqual(record.behavioral);

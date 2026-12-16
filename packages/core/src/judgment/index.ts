@@ -9,6 +9,7 @@ export type {
   JudgmentResult,
   GoldenCase,
   CalibrationResult,
+  CriterionCalibration,
   JudgeProvider,
   JudgeCallOptions,
 } from "./types.js";

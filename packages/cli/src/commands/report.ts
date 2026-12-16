@@ -34,6 +34,8 @@ export interface UnifiedReportOptions {
   graderVersion: string;
   graderSnapshotSha256: string;
   runIds?: readonly string[];
+  /** Declared task ceilings keyed by `task_id@task_version` (headroomCeilingKey). */
+  headroomCeilings?: ReadonlyMap<string, number>;
   json?: boolean;
   html?: boolean;
   output?: string;
@@ -131,7 +133,13 @@ export function runUnifiedReport(options: UnifiedReportOptions): UnifiedReportRe
   });
   const database = openDb(options.db);
   try {
-    const report = getUnifiedReport(database, selector, new Date().toISOString(), options.runIds);
+    const report = getUnifiedReport(
+      database,
+      selector,
+      new Date().toISOString(),
+      options.runIds,
+      options.headroomCeilings,
+    );
     const rendered = options.html
       ? renderUnifiedReportHtml(report)
       : options.json

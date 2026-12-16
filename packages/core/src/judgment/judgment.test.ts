@@ -684,12 +684,35 @@ describe("calibration", () => {
     });
 
     const result = await runCalibration(goldenCases, provider);
-    expect(result.total).toBe(3);
-    expect(result.correct).toBe(2);
-    expect(result.incorrect).toBe(1);
-    expect(result.accuracy).toBeCloseTo(2 / 3);
+    expect(result.by_criterion).toEqual({
+      g1: { total: 1, correct: 1, incorrect: 0, unsure: 0, accuracy: 1 },
+      g2: { total: 1, correct: 1, incorrect: 0, unsure: 0, accuracy: 1 },
+      g3: { total: 1, correct: 0, incorrect: 1, unsure: 0, accuracy: 0 },
+    });
     expect(result.mismatches).toHaveLength(1);
     expect(result.mismatches[0].criterion_id).toBe("g3");
+  });
+
+  it("never pools accuracy across criteria (DR-103 C3)", async () => {
+    const golden = (criterion_id: string, explanation: string): GoldenCase => ({
+      criterion_id,
+      prompt: "p",
+      output: "o",
+      expected_verdict: "yes",
+      explanation,
+    });
+    // easy: 3 of 3 right; hard: 0 of 1 right. Pooled this would read 75%.
+    const goldenCases = [
+      golden("easy", "Right"),
+      golden("easy", "Right"),
+      golden("easy", "Right"),
+      golden("hard", "Wrong"),
+    ];
+    const result = await runCalibration(goldenCases, mockJudge({ Right: "yes", Wrong: "no" }));
+    expect(result.by_criterion.easy.accuracy).toBe(1);
+    expect(result.by_criterion.hard.accuracy).toBe(0);
+    expect(Object.keys(result).sort()).toEqual(["by_criterion", "mismatches"]);
+    expect(result).not.toHaveProperty("accuracy");
   });
 
   it("handles perfect calibration", async () => {
@@ -705,7 +728,7 @@ describe("calibration", () => {
 
     const provider = mockJudge({ Pass: "yes" });
     const result = await runCalibration(goldenCases, provider);
-    expect(result.accuracy).toBe(1);
+    expect(result.by_criterion.g1.accuracy).toBe(1);
     expect(result.mismatches).toHaveLength(0);
   });
 
@@ -722,14 +745,19 @@ describe("calibration", () => {
 
     const provider = mockJudge({}); // returns unsure by default
     const result = await runCalibration(goldenCases, provider);
-    expect(result.unsure).toBe(1);
-    expect(result.correct).toBe(0);
+    expect(result.by_criterion.g1).toEqual({
+      total: 1,
+      correct: 0,
+      incorrect: 0,
+      unsure: 1,
+      accuracy: 0,
+    });
     expect(result.mismatches).toHaveLength(1);
   });
 
-  it("fails CLOSED on empty golden cases (accuracy 0, not a vacuous 100%) [f-jrig-core-4]", async () => {
+  it("fails CLOSED on empty golden cases: no criterion is calibrated [f-jrig-core-4]", async () => {
     const result = await runCalibration([], mockJudge({}));
-    expect(result.accuracy).toBe(0);
-    expect(result.total).toBe(0);
+    expect(result.by_criterion).toEqual({});
+    expect(result.mismatches).toEqual([]);
   });
 });
