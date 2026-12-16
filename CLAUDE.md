@@ -47,7 +47,7 @@ pnpm run test                 # Run vitest
 pnpm run lint                 # ESLint (flat config, typescript-eslint)
 pnpm run format:check         # Prettier check
 pnpm run typecheck            # tsc --noEmit across all packages + tests/
-pnpm run check                # Full validation (lint + format:check + typecheck + test)
+pnpm run check                # Full validation (lint + format:check + typecheck + test + typecheck:workspace + verify:workspace)
 
 # Single-package operations
 pnpm --filter @j-rig/core run build
@@ -173,7 +173,7 @@ Implementation stack: commander, chalk, zod, better-sqlite3, drizzle-orm. The An
 
 ### Skill-scoring layer (epic intent-eval-lab#206 / ISEDC DR-103)
 
-Consumes `@intentsolutions/core@^0.11.0` (the current kernel release, 2026-10-04; the `usage_events` + `human_reviews` entities landed in 0.9.0). Three surfaces:
+Consumes `@intentsolutions/core` at the version pinned in the workspace `package.json` files (the `usage_events` + `human_reviews` entities landed in 0.9.0). Three surfaces:
 
 - **Adoption signal** (`@intentsolutions/refiner-core` `adoption.ts`): `computeAdoptionVerdict()` — a deterministic time-decay adoption rate joined with the baseline-value flag into an advisory 2×2 (`keep` / `watch` / `deprecate_review` / `obsolete_review` / `hold`). AND-combined never averaged (no rolled score — C3); `now`-injected; the Thompson bandit is **rejected** (DR-103 D5); advisory-and-deprecate-only via the additive `LaunchReport.adoptionVerdict?` field (the `RolloutDecision` union is **not** mutated); thresholds ship `provisional: true` until back-tested. `toAdoptionObservations()` re-applies the kernel anti-gaming invariant (`source_verified`) at ingestion.
 - **Intake verbs** (`@intentsolutions/jrig-cli`): `j-rig ingest-skill <skill-id> --session-id … --source ci|plugin [CASS flags]` (CASS gate ≥0.30, persist-but-exclude — no force-count) and `j-rig review <skill-id> --verdict up|down [--rationale …]` (curated-signal, NOT a signed `human-review/v1` predicate). Both write local SQLite via `@j-rig/db`; no OTel events minted.
@@ -403,16 +403,22 @@ Fresh processes are not an external-state reset or a security sandbox.
 
 ## AI code review — none active, CI is the merge gate
 
-The required CI checks are the only merge gate. Never block a merge waiting for an AI review.
+The required CI checks are the only merge gate: `Lint`, `Test`, `Typecheck`, `yamllint`,
+`actionlint`, `markdownlint-cli2`, `lychee` and `typos`. Never block a merge waiting for an
+AI review.
 
-- **MiniMax** (`.github/workflows/minimax-review.yml`) is **switched off** by the owner
-  (repo variable `ENABLE_MINIMAX_REVIEW=false`, 2026-12-09). The workflow stays in place.
-  Setting the variable back to `true` re-enables it. When it is on, it posts two sticky
-  advisory comments (**MiniMax Review** and **MiniMax Adversarial Review**). It builds its
-  prompt from the **base branch's** `.greptile/rules.md` + `.greptile/config.json`, so
-  review focus is edited there, never in the workflow.
-- **Greptile**: the `.greptile/` config doubles as MiniMax's rule source. The Greptile
-  App itself is not observed reviewing; read its review if one appears.
+- **Merging**: maintainers merge with
+  `safe-merge jeremylongshore/j-rig-skill-binary-eval <PR> --squash`, never `gh pr merge`
+  directly. It refuses unless every required check passed on the exact head commit
+  (`--dry-run` prints the reason).
+- **MiniMax code review is retired** (owner decision, 2026-12-10). Its workflow
+  `.github/workflows/minimax-review.yml` was deleted in #501, so nothing posts MiniMax
+  review comments and no PR should wait for one. Do not re-add a review workflow without
+  a new owner decision. The leftover repo variable `ENABLE_MINIMAX_REVIEW=false` is read by
+  nothing. This is separate from MiniMax as an **eval provider**
+  (`--provider minimax`, the nightly roster), which is unchanged.
+- **Greptile**: `.greptile/` holds this repo's review rules. The Greptile App is not
+  observed reviewing; read its review if one appears. It is advisory.
 - **Gemini Code Assist** is sunset. `.gemini/` configs are kept but inert.
 
 ## Task Tracking with Beads (bd)
