@@ -53,8 +53,9 @@ inventory adapters around the unmodified vendored bias/Gherkin scanners.
 It runs in the existing CI Test job and in `pnpm run check`; the CI Test job
 also runs the focused verification suites and commands on Node 20.20.2 using
 the declared `tsx` development runner. Its scripts,
-shared inventory, tests and CI wiring are hash-pinned. This does not upgrade
-the vendored harness, which remains **1.4.0**.
+shared inventory, tests and CI wiring are hash-pinned. The vendored harness is
+**3.1.0** (moved from 1.4.0 on 2026-12-16); the bias and Gherkin scanner scripts
+are byte-identical across that upgrade.
 
 - **Bias:** the adapter snapshots the same three test scopes used by Vitest,
   preserving relative paths and scanning only those files in a temporary tree.

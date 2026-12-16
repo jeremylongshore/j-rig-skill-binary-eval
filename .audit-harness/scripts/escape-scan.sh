@@ -233,6 +233,14 @@ done < <(awk '
   /^\+\+\+ / { p=$2; sub(/^b\//,"",p); next }
   /^\+[^+]/   { if (p != "" && p != "/dev/null") print p "\t" substr($0,2) }
 ' "$DIFF_SRC" || true)
+# The pattern checks below pipe `echo` into `grep -q`, which exits at its
+# first match. On a diff larger than the pipe buffer, echo then dies of
+# SIGPIPE, and under pipefail the pipeline failed, so a real finding read
+# as "no match" (#252). Within this block an `if` must see grep's own exit
+# status. pipefail is turned off here rather than rewriting the lines,
+# because those lines hold the detection patterns and editing them makes
+# the scanner refuse its own diff.
+set +o pipefail
 if echo "$added_lines" | grep -Eq 'coverageThreshold[[:space:]]*:[[:space:]]*0'; then
   note REFUSE "coverageThreshold set to 0 (escape attempt)"
 fi
@@ -285,6 +293,7 @@ fi
 if echo "$added_lines" | grep -Eq 'toBeDefined\(\)|\.is not None'; then
   note FLAG "smoke-only assertion pattern (consider tightening)"
 fi
+set -o pipefail
 
 # --- Summary & exit ---
 if [[ "$JSON_OUT" -eq 1 ]]; then

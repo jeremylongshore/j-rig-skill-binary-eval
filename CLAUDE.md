@@ -440,7 +440,7 @@ Key commands: `bd prime` (LLM context), `bd ready`, `bd list --status in_progres
 
 This repo participates in the **Intent Solutions Testing SOP** per `~/.claude/CLAUDE.md` § "Intent Solutions Testing SOP" and the VPS-as-the-home program (`OPS-5nm`, Priority 6).
 
-**Installed**: `@intentsolutions/audit-harness v1.4.0` vendored at `.audit-harness/` with wrapper at `scripts/audit-harness`.
+**Installed**: `@intentsolutions/audit-harness v3.1.0` vendored at `.audit-harness/` with wrapper at `scripts/audit-harness` (source release recorded in `.audit-harness/PROVENANCE`).
 
 **Commands**: `scripts/audit-harness {verify, init, list, escape-scan --staged}`.
 
@@ -455,7 +455,23 @@ from the vendored harness and its release cycle. Coverage is a file-statement
 proxy over Vitest worker execution; see `TEST_AUDIT.md` for boundaries and
 `000-docs/010-TQ-SOPS-audit-harness-baseline-2026-05-01.md` for the baseline.
 
-**Upgrade**: `AUDIT_HARNESS_VERSION=vX.Y.Z curl -sSL https://raw.githubusercontent.com/jeremylongshore/audit-harness/main/install.sh | bash`. Or run `/sync-testing-harness` from any session.
+**Upgrade**: download the release assets, verify them, then run the verified installer with an explicit version:
+
+```bash
+gh release download vX.Y.Z --repo jeremylongshore/intent-audit-harness --dir /tmp/audit-harness-vX.Y.Z
+cd /tmp/audit-harness-vX.Y.Z && sha256sum -c SHA256SUMS
+cosign verify-blob --new-bundle-format --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/jeremylongshore/intent-audit-harness/\.github/workflows/.+@refs/tags/vX\.Y\.Z$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+cd <repo root> && bash /tmp/audit-harness-vX.Y.Z/install.sh --version vX.Y.Z
+```
+
+Then run `pnpm run harness:init` once and `pnpm run harness:verify`. Never write
+`AUDIT_HARNESS_VERSION=vX.Y.Z curl … | bash`: in a pipeline the variable reaches `curl`, not the
+installer, which then installs its default. Before crossing a major, read
+`python3 .audit-harness/scripts/migration-notes.py --from <old> --to <new>` from the downloaded
+release. Since 3.1.0 `escape-scan` returns CHALLENGE (1) or REFUSE (2) on a diff larger than a
+pipe buffer that contains a test-weakening pattern; earlier versions scanned it as clean.
 
 > **Note**: this repo IS the seven-layer binary eval harness for Claude Skills. The audit-harness install adds a complementary 7-layer testing taxonomy gate at the repo level — independent of the skill-eval harness, applied to this repo's own code.
 

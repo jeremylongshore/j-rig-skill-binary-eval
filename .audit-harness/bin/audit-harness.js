@@ -3,10 +3,10 @@
  * audit-harness CLI dispatcher
  *
  * Thin wrapper that invokes the canonical shell/python implementations in scripts/.
- * Keeping the scripts as-is (not a TS port) for v0.x — they're battle-tested
+ * Keeping the scripts as-is (not a TS port) across stable releases — they're battle-tested
  * and language-portable. The CLI just adds discoverability + cross-platform-ish shell resolution.
  */
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { resolve } = require('node:path');
 const { existsSync } = require('node:fs');
 
@@ -30,6 +30,9 @@ const COMMANDS = {
   'fp-rate':       { script: 'fp-rate.py',       args: [] },
   'currency':      { script: 'currency.py',      args: [] },
   'migration-notes': { script: 'migration-notes.py', args: [] },
+  'skill-gates': { script: 'skill-gates.py', args: [] },
+  'report-lineage': { script: 'report-lineage.py', args: [] },
+  'signing-pins':  { script: 'signing-pins.py',  args: [] },
   'gen-layer-applicability': { script: 'gen-layer-applicability.py', args: [] },
   'worktree-run':  { script: 'worktree-run.sh',  args: [] },
 };
@@ -78,6 +81,10 @@ Commands:
                            turns any conformance violation into FAIL (exit 1).
                            OpenAPI -> spectral, Action -> yamllint (missing tool =
                            INDETERMINATE advisory).
+                           --tier marketplace validates SKILL.md against the kernel's
+                           full authoring/v1 skill-frontmatter contract (pinned
+                           @intentsolutions/core, sha256-checked); default --tier floor
+                           keeps the name + description structural floor.
   audit [repo]             Read-only testing-depth gate-runner. For each
                            testing-depth gate in the profile, reports coverage
                            PRESENCE per pyramid layer (unit/integration/e2e/perf/
@@ -88,11 +95,23 @@ Commands:
   scan [repo]              Read-only security/hygiene/skill-quality gate-runner.
                            hygiene-readme is a local presence check; every tool-
                            backed gate (gitleaks/osv-scanner/semgrep/syft/
-                           markdownlint/lychee) shells out (clean->PASS, findings->
-                           ADVISORY, tool absent->INDETERMINATE); skill-behavioral
+                           markdownlint/lychee) shells out. OSV detects supported
+                           lockfiles/manifests before invocation: no dependency
+                           graph->NOT_APPLICABLE; declared but unlocked graph->
+                           unmeasured; clean->PASS; findings->ADVISORY;
+                           skill-behavioral
                            CONSUMES a j-rig verdict (--jrig-verdict PATH), never
                            reimplementing judgment. Emits gate-result/v1 rows.
-                           Advisory by default; --strict turns findings into FAIL.
+                           Advisory by default; --strict turns every finding into
+                           FAIL. --fail-closed requires OSV to run when dependency
+                           inputs exist and blocks production/unknown findings at
+                           --osv-severity-threshold (HIGH by default); proven
+                           development-only findings remain advisory.
+                           Also requires profile-required security tools to finish
+                           with valid machine evidence; operational failures are
+                           distinct from findings. --sbom-output PATH exports Syft
+                           JSON outside the audited repo, with a digest/URI in the
+                           row (required for a fail-closed SBOM gate).
   fp-rate                  Measure each gate's false-positive / false-negative rate
                            over a labeled corpus (valid/ should be clean, malformed/
                            should flag). The metric that gates advisory->blocking
@@ -113,6 +132,19 @@ Commands:
                            a minor/patch boundary reports "no action required".
                            --json emits a migration-notes/v1 envelope. Exit 1 =
                            version/range not in CHANGELOG; 2 = CHANGELOG unreadable.
+  skill-gates              Read-only skill compliance evidence verifier (operational pilot).
+                           --policy PATH --receipt PATH --root PATH --session ID
+                           --collector PATH --json [--strict]. See docs/skill-gates.md.
+  report-lineage            Verify J-Rig unified/suite Run/Grade/report lineage
+                           and arithmetic. Read-only, offline, advisory by default;
+                           --strict turns unverifiable reports into FAIL. Use
+                           --report PATH --audit-manifest PATH --json for a
+                           machine-readable gate-result/v1 row.
+  signing-pins [repo]      Refuse signing actions (sigstore/, slsa-framework/,
+                           actions/attest*) not pinned to a commit SHA, and a
+                           cosign-installer without an exact cosign-release.
+                           Advisory by default; --strict makes findings and
+                           unreadable workflows FAIL; --json emits a row.
   gen-layer-applicability  Project schemas/audit-profile/registry.v1.json into
                            schemas/audit-profile/layer-applicability.md. --write to
                            regenerate, --check to fail on drift (CI gate). The doc
@@ -120,6 +152,10 @@ Commands:
   emit-evidence            Wrap a gate-result JSON envelope in an in-toto
                            Statement v1 (predicate https://evals.intentsolutions.io/gate-result/v1)
                            Read JSON on stdin: <gate> --json | audit-harness emit-evidence
+                           --output FILE writes one Statement (--out: deprecated
+                           alias). --append-to BUNDLE appends the unsigned row to
+                           the JSON-array bundle intent-rollout-gate consumes
+                           (validated, duplicate row ids refused, atomic write).
   worktree-run             Pre-push gate runner: checks the ref being pushed in
                            a disposable git worktree (verify + escape-scan on
                            the push range fail-closed; conform + audit advisory)
@@ -188,29 +224,79 @@ const isPython = entry.script.endsWith('.py');
 const interpreter = isPython ? 'python3' : 'bash';
 const finalArgs = [scriptPath, ...entry.args, ...rest];
 
-// Per-command supervision: a hung gate hits its timeout and is killed (exit 124)
-// rather than blocking the pipeline. 0/unset = no timeout.
+// Supervise a POSIX process group when a timeout is configured. This is not
+// a sandbox: a command that deliberately starts another session can escape it.
 const timeoutSec = Number(process.env.AUDIT_HARNESS_TIMEOUT) || 0;
-
-const child = spawn(interpreter, finalArgs, { stdio: 'inherit' });
-
-let timedOut = false;
+const windows = process.platform === 'win32';
+let child;
 let timer = null;
-if (timeoutSec > 0) {
+let cleanupTimer = null;
+let stopping = null;
+let pendingSignal = null;
+
+function finishStop(cleanupFailed = false) {
+  if (timer) clearTimeout(timer);
+  if (cleanupTimer) clearTimeout(cleanupTimer);
+  if (stopping.kind === 'timeout') {
+    // Preserve the existing normal-timeout diagnostic; failed cleanup is a
+    // separate error condition and must not be reported as a successful kill.
+    const outcome = cleanupFailed ? 'process-tree cleanup failed' : 'killed';
+    console.error(`audit-harness: ${entry.script} exceeded AUDIT_HARNESS_TIMEOUT=${timeoutSec}s — ${outcome} (INDETERMINATE)`);
+  } else if (cleanupFailed) {
+    console.error('audit-harness: cancellation process-tree cleanup failed (INDETERMINATE)');
+  }
+  process.exit(stopping.code);
+}
+function signalGroup(signal) {
+  try {
+    process.kill(-child.pid, signal);
+    return true;
+  } catch (error) {
+    if (error.code === 'ESRCH') return true;
+    console.error(`audit-harness: process-group ${signal} failed: ${error.message}`);
+    return false;
+  }
+}
+function forceStop() {
+  finishStop(!signalGroup('SIGKILL'));
+}
+function cancel(signal) {
+  if (!child?.pid) { pendingSignal = signal; return; }
+  if (stopping) { forceStop(); return; }
+  stopping = { kind: 'signal', code: { SIGINT: 130, SIGTERM: 143, SIGHUP: 129, SIGQUIT: 131 }[signal] };
+  if (timer) clearTimeout(timer);
+  signalGroup(signal);
+  cleanupTimer = setTimeout(forceStop, 2000);
+}
+// Install before spawn and retain through cleanup: repeated cancellation must
+// escalate group termination, not restore Node's default exit disposition.
+if (!windows && timeoutSec > 0) {
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT']) {
+    process.on(signal, () => cancel(signal));
+  }
+}
+child = spawn(interpreter, finalArgs, { stdio: 'inherit', detached: !windows && timeoutSec > 0 });
+if (pendingSignal) cancel(pendingSignal);
+if (timeoutSec > 0 && !stopping) {
   timer = setTimeout(() => {
-    timedOut = true;
-    child.kill('SIGTERM');
-    setTimeout(() => child.kill('SIGKILL'), 2000).unref();
+    stopping = { kind: 'timeout', code: 124 };
+    if (windows) {
+      const result = spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        stdio: 'ignore', timeout: 5000,
+      });
+      finishStop(Boolean(result.error) || result.status !== 0);
+      return;
+    }
+    signalGroup('SIGTERM');
+    // Keep referenced even if the shell exits while a descendant ignores TERM.
+    cleanupTimer = setTimeout(forceStop, 2000);
   }, timeoutSec * 1000);
   timer.unref();
 }
 
 child.on('exit', (code, signal) => {
   if (timer) clearTimeout(timer);
-  if (timedOut) {
-    console.error(`audit-harness: ${entry.script} exceeded AUDIT_HARNESS_TIMEOUT=${timeoutSec}s — killed (INDETERMINATE)`);
-    process.exit(124);
-  }
+  if (stopping) return;
   if (signal) {
     console.error(`audit-harness: ${entry.script} killed by ${signal}`);
     process.exit(128);
@@ -219,6 +305,7 @@ child.on('exit', (code, signal) => {
 });
 child.on('error', (err) => {
   if (timer) clearTimeout(timer);
+  if (cleanupTimer) clearTimeout(cleanupTimer);
   console.error(`audit-harness: failed to spawn ${interpreter}: ${err.message}`);
   process.exit(2);
 });
