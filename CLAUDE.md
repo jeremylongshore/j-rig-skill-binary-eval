@@ -6,8 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **j-rig-binary-eval** — Seven-layer binary evaluation harness and rollout gate for Claude Skills (`SKILL.md` artifacts). Scores every skill change across package integrity, trigger quality, functional quality, regression protection, baseline value, model variance, and rollout safety — all binary yes/no criteria with external evaluators.
 
-- **Runtime**: TypeScript, Node.js 20+, pnpm
-- **Repo**: <https://github.com/jeremylongshore/j-rig-binary-eval>
+- **Runtime**: TypeScript, pnpm. The published CLI supports Node 20+ (`engines`). Root development and CI use Node 22 (`^22.12.0 || ^24.0.0 || >=26.0.0`, see Build & Test).
+- **Repo**: <https://github.com/jeremylongshore/j-rig-skill-binary-eval> (the local checkout dir keeps the old name `j-rig-binary-eval`)
 - **License**: Apache-2.0 (relicensed from MIT in v1.0.0; `0.x` artifacts remain available under their original MIT terms)
 - **Current version**: stored in `version.txt`
 
@@ -47,7 +47,7 @@ pnpm run test                 # Run vitest
 pnpm run lint                 # ESLint (flat config, typescript-eslint)
 pnpm run format:check         # Prettier check
 pnpm run typecheck            # tsc --noEmit across all packages + tests/
-pnpm run check                # Full validation (lint + format:check + typecheck + test)
+pnpm run check                # Full validation (lint + format:check + typecheck + test + typecheck:workspace + verify:workspace)
 
 # Single-package operations
 pnpm --filter @j-rig/core run build
@@ -173,7 +173,7 @@ Implementation stack: commander, chalk, zod, better-sqlite3, drizzle-orm. The An
 
 ### Skill-scoring layer (epic intent-eval-lab#206 / ISEDC DR-103)
 
-Consumes `@intentsolutions/core@^0.11.0` (the current kernel release, 2026-10-04; the `usage_events` + `human_reviews` entities landed in 0.9.0). Three surfaces:
+Consumes `@intentsolutions/core` at the version pinned in the workspace `package.json` files (the `usage_events` + `human_reviews` entities landed in 0.9.0). Three surfaces:
 
 - **Adoption signal** (`@intentsolutions/refiner-core` `adoption.ts`): `computeAdoptionVerdict()` — a deterministic time-decay adoption rate joined with the baseline-value flag into an advisory 2×2 (`keep` / `watch` / `deprecate_review` / `obsolete_review` / `hold`). AND-combined never averaged (no rolled score — C3); `now`-injected; the Thompson bandit is **rejected** (DR-103 D5); advisory-and-deprecate-only via the additive `LaunchReport.adoptionVerdict?` field (the `RolloutDecision` union is **not** mutated); thresholds ship `provisional: true` until back-tested. `toAdoptionObservations()` re-applies the kernel anti-gaming invariant (`source_verified`) at ingestion.
 - **Intake verbs** (`@intentsolutions/jrig-cli`): `j-rig ingest-skill <skill-id> --session-id … --source ci|plugin [CASS flags]` (CASS gate ≥0.30, persist-but-exclude — no force-count) and `j-rig review <skill-id> --verdict up|down [--rationale …]` (curated-signal, NOT a signed `human-review/v1` predicate). Both write local SQLite via `@j-rig/db`; no OTel events minted.
@@ -344,20 +344,7 @@ Decision record and full contract:
 
 ## Epic Roadmap
 
-10 sequential epics. Master blueprint: `000-docs/007-PP-PLAN-master-build-blueprint.md`. Epic details: `000-docs/epics/`.
-
-| #   | Epic                 | Scope                                                       |
-| --- | -------------------- | ----------------------------------------------------------- |
-| 01  | Repo Foundation      | Workspace skeleton, governance, CI                          |
-| 02  | Spec Layer           | YAML eval contracts, criteria schema, test case format      |
-| 03  | Package Integrity    | Deterministic structure/metadata validation                 |
-| 04  | Evidence Layer       | SQLite persistence, run lifecycle                           |
-| 05  | Trigger Harness      | Roster builder, trigger simulation, precision/recall        |
-| 06  | Functional Execution | Skill invocation, context injection, artifact capture       |
-| 07  | Judgment Layer       | Binary judge engine, calibration, per-model matrix          |
-| 08  | Regression/CLI/CI    | Regression comparison, baseline gating, CLI, PR gate        |
-| 09  | Optimizer            | Failure clustering, one-change proposals, experiment runner |
-| 10  | Team Product         | Dashboard, eval packs, drift reevaluation                   |
+The original 10 build epics (foundation through team product) are historical. See `000-docs/007-PP-PLAN-master-build-blueprint.md` and `000-docs/epics/`. Current cross-repo work is coordinated by `IEP-EVAL-EVOLUTION-001` (intent-eval-lab doc 112).
 
 ## Reference Library
 
@@ -414,47 +401,25 @@ receipts are linked by hash from SQLite and bundle metadata; attempted calls
 on failure are retained, and infrastructure failures remain no-verdict errors.
 Fresh processes are not an external-state reset or a security sandbox.
 
-## AI code review — BOTH REVIEWERS ARE DARK (do not wait for one)
+## AI code review — none active, CI is the merge gate
 
-**As of 2026-07-22 no AI reviewer runs on this repo.** Verified by surveying the
-last four PRs across all six Intent Eval Platform repos: `gemini-code-assist`
-now posts only a sunset notice, and `greptile` has zero activity anywhere.
+The required CI checks are the only merge gate: `Lint`, `Test`, `Typecheck`, `yamllint`,
+`actionlint`, `markdownlint-cli2`, `lychee` and `typos`. Never block a merge waiting for an
+AI review.
 
-- **Gemini Code Assist** — **SUNSET, permanently.** The consumer version on
-  GitHub has ceased all review activity; the bot says so verbatim on live PRs.
-  `.gemini/config.yaml` + `.gemini/styleguide.md` are retained but INERT. This
-  is a vendor decision — it is not a quota that resets and it is not coming back.
-- **Greptile** (`.greptile/config.json` + `rules.md` + `files.json`) — configured
-  to the platform-unified schema (`strictness: 3`, `commentTypes:
-["logic","syntax"]`, `statusCheck: false`, a universal `no-gate-weakening`
-  rule, plus this repo's scoped invariant rules) but **not observed reviewing
-  any PR**. The config stays so the App works if it is reinstalled; do not treat
-  it as an expected reviewer today.
-
-**Operationally: never block a merge waiting for an AI review.** Check whether
-one arrived, read it if so, and otherwise proceed on CI. The deterministic merge gate is this repo's own CI (`pnpm run check` (lint + format:check + typecheck + test)) plus CodeQL. That was
-always the required gate; it is now the only one. Installing or uninstalling the
-GitHub Apps is an admin (UI) action — the in-repo config here does not do it.
-
-**Replacement (decided 2026-07-22, not yet activated):** stand up the advisory
-lane we already run on the marketplace repo —
-`claude-code-plugins/.github/workflows/minimax-review.yml`. The action is
-[`tarmojussila/minimax-code-review`](https://github.com/tarmojussila/minimax-code-review)
-(the upstream mechanism), consumed via our own fork
-`jeremylongshore/minimax-code-review` **pinned to an immutable SHA** — the right
-supply-chain posture for a small single-maintainer action: we do not auto-track
-upstream. It is fork-safe by construction (`pull_request`, not
-`pull_request_target`, plus a same-repo guard, so a forked PR never receives the
-API key) and kill-switched by repo variable.
-
-**Do not copy CCPI's prompts.** The mechanism is generic; the value is prompts
-grounded in the consuming repo's own invariants — CCPI's three lanes are written
-against its validators and its A-grade bar and would be noise here. For this
-repo the reviewer should be pointed at eval-harness correctness — judge determinism, the provider seam (no backend may become required), and Evidence Bundle emission conformance.
-
-Activation needs owner secret actions: repo secret `MINIMAX_API_KEY` + repo
-variable `ENABLE_MINIMAX_REVIEW=true` (+ `MINIMAX_MODEL`). Until then this repo
-is CI-only, deliberately.
+- **Merging**: maintainers merge with
+  `safe-merge jeremylongshore/j-rig-skill-binary-eval <PR> --squash`, never `gh pr merge`
+  directly. It refuses unless every required check passed on the exact head commit
+  (`--dry-run` prints the reason).
+- **MiniMax code review is retired** (owner decision, 2026-12-10). Its workflow
+  `.github/workflows/minimax-review.yml` was deleted in #501, so nothing posts MiniMax
+  review comments and no PR should wait for one. Do not re-add a review workflow without
+  a new owner decision. The leftover repo variable `ENABLE_MINIMAX_REVIEW=false` is read by
+  nothing. This is separate from MiniMax as an **eval provider**
+  (`--provider minimax`, the nightly roster), which is unchanged.
+- **Greptile**: `.greptile/` holds this repo's review rules. The Greptile App is not
+  observed reviewing; read its review if one appears. It is advisory.
+- **Gemini Code Assist** is sunset. `.gemini/` configs are kept but inert.
 
 ## Task Tracking with Beads (bd)
 
