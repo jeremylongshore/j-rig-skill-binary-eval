@@ -307,6 +307,131 @@ describe(
       },
     );
 
+    it("never reports `ship` in the legacy report when the evaluation errored (empty output at the token limit)", () => {
+      // Fault injection from the field: an OpenAI-compatible provider returns
+      // empty content with finish_reason=length for functional execution. The
+      // signed row was `error`, but the result JSON beside it used to say
+      // `report.decision: "ship"` / "All 0 criteria passed. Ready to ship."
+      const work = mkdtempSync(join(tmpdir(), "jrig-errored-report-"));
+      try {
+        const bundlePath = join(work, "bundle.json");
+        const mockPath = join(work, "fetch.mjs");
+        writeFileSync(
+          mockPath,
+          'globalThis.fetch = async () => Response.json({choices:[{finish_reason:"length",message:{content:""}}]});',
+        );
+        const r = spawnSync(
+          "node",
+          [
+            "--import",
+            mockPath,
+            CLI_PATH,
+            "eval",
+            SKILL_DIR,
+            "--spec",
+            SPEC_PATH,
+            "--provider",
+            "deepseek",
+            "--models",
+            "deepseek-v4-flash",
+            "--no-trigger",
+            "--db",
+            join(work, "eval.db"),
+            "--emit-bundle",
+            bundlePath,
+            "--json",
+          ],
+          { encoding: "utf8", env: { ...process.env, DEEPSEEK_API_KEY: "fixture-key" } },
+        );
+        expect(r.status, r.stderr).toBe(2);
+        const row = errorRow(bundlePath);
+        expect(row.gate_decision).toBe("error");
+        const reason = row.gate_reasons[0]!;
+        expect(reason).toMatch(/^provider_failure\/execution \[deepseek output_token_limit\]/);
+
+        const result = JSON.parse(r.stdout)["deepseek-v4-flash"] as {
+          gate_decision: string;
+          decision: string;
+          report: { decision: string; reasoning: string; blockers: string[] };
+        };
+        expect(result.gate_decision).toBe("error");
+        // The legacy fields fail closed and agree with each other.
+        expect(result.report.decision).toBe("block");
+        expect(result.decision).toBe("block");
+        expect(result.report.reasoning).not.toMatch(/Ready to ship/);
+        expect(result.report.reasoning).toBe(`Not evaluated, release blocked: ${reason}`);
+        expect(result.report.blockers[0]).toBe(`evaluation incomplete: ${reason}`);
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+    });
+
+    it("exits 4 when the evaluation completes with a `block` decision, after writing the bundle", () => {
+      const spec = parseYaml(readFileSync(SPEC_PATH, "utf8")) as {
+        criteria: Array<Record<string, unknown>>;
+      };
+      // A deterministic blocker the stub output can never satisfy.
+      spec.criteria = spec.criteria.map((c) =>
+        c.id === "output-not-empty"
+          ? {
+              ...c,
+              deterministic_check: "contains",
+              deterministic_check_params: { value: "never-produced-sentinel-7f3a" },
+            }
+          : c,
+      );
+      const { r, work, bundlePath } = evalWithFailure({}, stringifyYaml(spec));
+      try {
+        expect(r.status, `a blocked evaluation must exit 4:\n${r.stderr}`).toBe(4);
+        const bundle = JSON.parse(readFileSync(bundlePath, "utf-8")) as GateRow[];
+        expect(bundle).toHaveLength(1);
+        expect(EvidenceStatementSchema.safeParse(bundle[0]).success).toBe(true);
+        expect(bundle[0]!.predicate.gate_decision).toBe("fail");
+        const result = JSON.parse(r.stdout).sonnet as {
+          decision: string;
+          report: { decision: string; reasoning: string };
+        };
+        expect(result.report.decision).toBe("block");
+        expect(result.decision).toBe("block");
+        expect(result.report.reasoning).toMatch(/^Release blocked: /);
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+    });
+
+    it("refuses --run-self-test with --no-functional as a usage error instead of skipping the self-test", () => {
+      const work = mkdtempSync(join(tmpdir(), "jrig-self-test-no-functional-"));
+      const bundlePath = join(work, "bundle.json");
+      try {
+        const r = spawnSync(
+          "node",
+          [
+            CLI_PATH,
+            "eval",
+            SKILL_DIR,
+            "--spec",
+            SPEC_PATH,
+            "--provider",
+            "stub",
+            "--models",
+            "sonnet",
+            "--db",
+            join(work, "db.sqlite"),
+            "--emit-bundle",
+            bundlePath,
+            "--run-self-test",
+            "--no-functional",
+          ],
+          { encoding: "utf8", env: { ...process.env, J_RIG_ALLOW_STUB: "1" } },
+        );
+        expect(r.status).toBe(1);
+        expect(r.stderr).toMatch(/--run-self-test requires functional execution/);
+        expect(existsSync(bundlePath)).toBe(false);
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+    });
+
     it("signs `error` for a PARTIAL judge outage: one dead criterion makes the evaluation incomplete", () => {
       // Only `mentions-ship-decision` matches; the other judge criteria stay healthy.
       const { r, work, bundlePath, dbPath } = evalWithFailure({

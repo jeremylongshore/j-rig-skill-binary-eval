@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   computeScoreCard,
-  decideRollout,
   buildLaunchReport,
   detectRegressions,
   buildSkillPromotionEvidence,
@@ -21,6 +20,12 @@ import { buildGraderSnapshot } from "./eval-grader-snapshot.js";
 type GovernanceInput = Parameters<typeof buildGraderSnapshot>[0] & {
   opts: { json?: boolean };
   incompleteEvaluation?: boolean;
+  /**
+   * The signed `error` row's reason when the evaluation is incomplete. It makes
+   * the legacy LaunchReport fail closed (`block`, reasoning names the failure)
+   * so a consumer reading `report.decision` cannot ship a non-evaluation.
+   */
+  evaluationErrorReason?: string;
   regressionBaselineSnapshot?: ReturnType<typeof loadRegressionBaselineSnapshot>;
   spec: SkillEvalSpec;
   allJudgments: JudgmentResult[];
@@ -98,7 +103,6 @@ export function evaluateModelGovernance(input: GovernanceInput) {
     // unstable to reproduce is too unstable to BLOCK (or sign) on.
     min_blocker_agreement: spec.min_blocker_agreement,
   });
-  const decision = decideRollout(scoreCard, isObsolete);
   const report = buildLaunchReport(
     skillName,
     scoreCard,
@@ -108,8 +112,17 @@ export function evaluateModelGovernance(input: GovernanceInput) {
     // DR-103 D5 B5.1: inject `now` so the launch-report artifact is
     // replayable (the determinism the adoption signal's bandit-rejection
     // rests on). One timestamp per model run.
-    { now: new Date(modelStart).toISOString() },
+    {
+      now: new Date(modelStart).toISOString(),
+      ...(input.evaluationErrorReason !== undefined
+        ? { evaluationError: input.evaluationErrorReason }
+        : {}),
+    },
   );
+  // One decision for the whole result: the top-level `decision` and
+  // `report.decision` must never disagree (an incomplete evaluation is
+  // `block` in both, never a recomputed `ship`).
+  const decision = report.decision;
 
   // The legacy skill evaluator predates the generic Run/Grade
   // substrate, so make its effective grader explicit and immutable

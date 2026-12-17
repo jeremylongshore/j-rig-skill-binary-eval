@@ -166,6 +166,7 @@ export function registerEvalCommand(program: Command): void {
         } = context;
         let infrastructureFailureSeen = false;
         let budgetStopSeen = false;
+        let blockDecisionSeen = false;
         for (const model of models) {
           const result = await evaluateSingleModel(context, model);
           if (result.status === "budget-stopped") {
@@ -173,6 +174,7 @@ export function registerEvalCommand(program: Command): void {
             break;
           }
           if (result.infrastructureFailureSeen) infrastructureFailureSeen = true;
+          if (result.blockDecisionSeen) blockDecisionSeen = true;
         }
 
         finalizeEvaluation({
@@ -188,6 +190,7 @@ export function registerEvalCommand(program: Command): void {
           skillSnapshotSha,
           spec,
           infrastructureFailureSeen,
+          blockDecisionSeen,
           retainedRollouts,
           startTime,
         });

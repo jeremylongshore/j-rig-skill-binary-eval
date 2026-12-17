@@ -746,6 +746,14 @@ export async function prepareEvaluationInvocation(
   if (pacingPolicy && ((!hasRealKey && !opts.judgeProvider) || opts.judgeProvider === "stub"))
     throw new Error("--judge-requests-per-minute requires a native judge endpoint");
   if (!hasRealKey) assertStubAllowed();
+  // The self-test verdict is folded in as a criterion of the functional pass,
+  // so with --no-functional it would run and then be dropped while the run
+  // still exits 0. Refuse the combination as a usage error before any spend.
+  if (opts.runSelfTest && opts.functional === false) {
+    throw new Error(
+      "--run-self-test requires functional execution (its verdict is graded with the functional criteria); drop --no-functional or --run-self-test",
+    );
+  }
   if (opts.mcpConfig && (!hasRealKey || opts.provider === "stub" || opts.functional === false)) {
     throw new Error("--mcp-config requires real functional execution");
   }

@@ -151,7 +151,11 @@ it("coordinates baseline and regression before completing a model and preserves 
     command,
   );
   const result = await evaluateSingleModel(context, "sonnet");
-  expect(result).toEqual({ status: "completed", infrastructureFailureSeen: false });
+  expect(result).toEqual({
+    status: "completed",
+    infrastructureFailureSeen: false,
+    blockDecisionSeen: false,
+  });
   expect(context.bundleRows).toHaveLength(1);
   const metadata = context.bundleRows[0]!.predicate.metadata;
   expect(metadata?.regression).toMatchObject({
@@ -194,7 +198,11 @@ it.each([false, true])(
       new Command(),
     );
     const result = await evaluateSingleModel(context, "sonnet");
-    expect(result).toEqual({ status: "completed", infrastructureFailureSeen: false });
+    expect(result).toEqual({
+      status: "completed",
+      infrastructureFailureSeen: false,
+      blockDecisionSeen: false,
+    });
     expect(context.allResults.sonnet).toMatchObject({ functional_skipped: true, cost: null });
     expect(context.bundleRows).toEqual([]);
     expect(context.database.sqlite.prepare("SELECT status FROM runs").get()).toEqual({
@@ -228,6 +236,7 @@ it("preserves an execution outage as infrastructure error instead of promotion",
   expect(await evaluateSingleModel(context, "sonnet")).toEqual({
     status: "completed",
     infrastructureFailureSeen: true,
+    blockDecisionSeen: false,
   });
   expect(context.allResults.sonnet).toMatchObject({
     gate_decision: "error",
@@ -656,6 +665,7 @@ it.each([
     expect(await evaluateSingleModel(context, "sonnet")).toEqual({
       status: "completed",
       infrastructureFailureSeen: false,
+      blockDecisionSeen: false,
     });
     expect(context.bundleRows[0]!.predicate.metadata?.regression).toMatchObject({
       enabled: true,
@@ -666,7 +676,7 @@ it.each([
   },
 );
 
-it("keeps partial-outage diagnostic ship results separate from every authoritative error boundary", async () => {
+it("keeps partial-outage diagnostic results fail-closed and separate from every authoritative error boundary", async () => {
   const p = paths();
   const execution = vi.spyOn(StubExecutionProvider.prototype, "execute").mockRejectedValueOnce(
     new core.ProviderError({
@@ -706,8 +716,9 @@ it("keeps partial-outage diagnostic ship results separate from every authoritati
   const results = JSON.parse(String(output));
   expect(results.sonnet).toMatchObject({
     gate_decision: "error",
-    decision: "ship",
-    report: { decision: "ship" },
+    // The diagnostic report fails closed: an incomplete evaluation is never `ship`.
+    decision: "block",
+    report: { decision: "block" },
     evaluation_error: { phase: "execution", affected: 1, total: 4 },
   });
   expect(results.sonnet).not.toHaveProperty("promotion");

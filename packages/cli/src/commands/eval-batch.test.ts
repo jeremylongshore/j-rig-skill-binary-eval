@@ -603,6 +603,43 @@ describe("j-rig eval-batch — registered command and default invoker", () => {
     expect(printed.summary).toEqual({ discovered: 1, completed: 1, failed: 0 });
   });
 
+  it("records a blocked child (exit 4) as completed with its decision and exits 4", async () => {
+    const root = scratchRoot("jrig-eval-batch-cli-exit4-");
+    skill(root, "blocked-skill");
+    skill(root, "good-skill");
+    const entrypoint = join(root, "fake-cli.cjs");
+    writeFileSync(
+      entrypoint,
+      FAKE_ENTRYPOINT.replace(
+        'process.stdout.write(JSON.stringify({ m: { provider: "stub", decision: "ship" } }));',
+        `const blocked = process.env.JRIG_BATCH_SKILL_RELATIVE_PATH === "blocked-skill";
+process.stdout.write(JSON.stringify({ m: { provider: "stub", decision: blocked ? "block" : "ship" } }));
+if (blocked) process.exitCode = 4;`,
+      ),
+    );
+    vi.stubEnv("JRIG_CLI_ENTRYPOINT", entrypoint);
+    captureConsole();
+
+    await program().parseAsync(
+      ["eval-batch", root, "--db", join(root, "e.db"), "--output-dir", join(root, "out")],
+      { from: "user" },
+    );
+
+    expect(process.exitCode).toBe(4);
+    const manifest = JSON.parse(readFileSync(join(root, "out", "manifest.json"), "utf8")) as {
+      summary: unknown;
+      entries: Array<{ status: string; exit_code: number | null; models: unknown[] }>;
+    };
+    expect(manifest.summary).toEqual({ discovered: 2, completed: 2, failed: 0 });
+    expect(manifest.entries.map((entry) => [entry.status, entry.exit_code])).toEqual([
+      ["completed", 4],
+      ["completed", 0],
+    ]);
+    expect(manifest.entries[0]!.models).toEqual([
+      { model: "m", provider: "stub", decision: "block" },
+    ]);
+  });
+
   it("records a failed child when the configured entrypoint does not exist", async () => {
     const root = scratchRoot("jrig-eval-batch-cli-noentry-");
     skill(root, "good-skill");

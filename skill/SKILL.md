@@ -102,10 +102,13 @@ Read the JSON rollout decision rather than treating exit code zero as approval:
 - `obsolete_review`: the naked model matched the skill and the skill's value
   should be reviewed.
 
-Exit code `0` means evaluation completed, including completed `warn`, `block`,
-and `obsolete_review` results. Exit code `1` means a package or runtime failure.
-Exit code `2` means the judge path failed or nothing could be evaluated; retain
-the generated error evidence and do not manufacture a rollout decision.
+Exit code `0` means evaluation completed with a `ship`, `warn` or
+`obsolete_review` result. Exit code `4` means evaluation completed and at least
+one model's decision is `block`; the JSON and bundle are written. Exit code `1`
+means a package, usage or runtime failure. Exit code `2` means a provider the
+evaluation depends on failed, so nothing valid was evaluated for that model;
+retain the generated error evidence and do not manufacture a rollout decision.
+Exit code `3` means a budget limit stopped the run without a verdict.
 
 ### Step 5: Report evidence
 
@@ -137,6 +140,7 @@ The `--emit-bundle` artifact is a kernel-validated array of in-toto
 - Missing default spec: pass `--spec`; only two default filenames are discovered.
 - Provider or judge failure: retain evidence, fix it, and never substitute stubs.
 - Exit code `2`: report that no valid gate decision was produced.
+- Exit code `4`: report the `block` decision and its blocking criteria.
 - Self-test failure: inspect the trusted spec command and its scoped inputs;
   never broaden execution permissions to make it pass.
 - `warn` or `block`: remediate the named criteria and rerun the same model and

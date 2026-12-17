@@ -92,6 +92,31 @@ function sha256HexOfFile(path) {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
+/** `j-rig eval` exit status for a completed evaluation whose decision is `block`. */
+export const EVAL_EXIT_BLOCKED = 4;
+
+/**
+ * Run `j-rig eval` and return its stdout. Exit 4 is a completed evaluation
+ * whose rollout decision is `block`: the bundle and result JSON are written and
+ * the block is recorded in them (a `fail` row), so the skill counts as
+ * evaluated and its evidence is published. Every other non-zero exit throws.
+ */
+export function runEval(file, args, options, exec = execFileSync) {
+  try {
+    return exec(file, args, options);
+  } catch (err) {
+    if (
+      err &&
+      typeof err === "object" &&
+      err.status === EVAL_EXIT_BLOCKED &&
+      typeof err.stdout === "string"
+    ) {
+      return err.stdout;
+    }
+    throw err;
+  }
+}
+
 /**
  * Read gate_reasons[0] from the `error` row j-rig wrote before exiting 2.
  * Returns null unless EVERY row is an `error` verdict with a
@@ -450,7 +475,7 @@ function main() {
         executionEnv,
       );
       console.log(`\n=== ${skill.key} (provider: ${provider}) ===`);
-      const stdout = execFileSync(
+      const stdout = runEval(
         process.execPath,
         [
           CLI,
