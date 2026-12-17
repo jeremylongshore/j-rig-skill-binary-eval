@@ -331,6 +331,27 @@ retained as a tool-dependent boundary observation, and `--samples` of 2 or more
 absorbs transient judge failures through the agreement vote. See
 [`000-docs/037-AT-SPEC-real-provider-failure-boundary-2026-08-02.md`](../../000-docs/037-AT-SPEC-real-provider-failure-boundary-2026-08-02.md).
 
+The legacy `report` in that model's `--json` result fails closed too: its
+`decision` (and the top-level `decision`) is `block`, its first blocker and its
+`reasoning` name the failure, and it never reads `Ready to ship`. A run in which
+zero criteria were graded is also `block`.
+
+### Exit status
+
+`j-rig eval` sets its exit status after every artifact is written:
+
+| Exit | Meaning |
+| ---- | ------- |
+| `0` | Evaluation completed; no model decided `block` (`ship`, `warn` or `obsolete_review`). |
+| `1` | Crash, package-integrity failure or usage error (for example `--run-self-test` with `--no-functional`). |
+| `2` | A provider the evaluation depends on failed; that model has a signed `error` row and no verdict. |
+| `3` | A budget limit stopped the run cleanly, without a verdict. |
+| `4` | Evaluation completed and at least one model's decision is `block`. |
+
+When several apply, `3` wins over `2`, and `2` wins over `4`. `j-rig eval-batch`
+records an exit-4 skill as completed with its exit code and exits 4 when no skill
+failed but at least one was blocked.
+
 Execution failures include one-based `failed_execution_positions` in the order of
 the functional cases attempted in that pass. [`runFunctionalTests`](../core/src/execution/runner.ts)
 preserves spec order after applying [`isFunctionallyExecuted`](../core/src/schemas/test-case.ts).

@@ -47,6 +47,9 @@ export interface EvalBatchOptions {
   invokeEval?: EvalInvoker;
 }
 
+/** `j-rig eval` exit status for a completed evaluation whose decision is `block`. */
+export const EVAL_EXIT_BLOCKED = 4;
+
 export interface EvalInvocationResult {
   exitCode: number | null;
   signal: NodeJS.Signals | null;
@@ -414,8 +417,12 @@ export async function runEvalBatch(options: EvalBatchOptions): Promise<{
         },
       );
       writeFileSync(resultPath, invocation.stdout, "utf8");
-      const bundleMissing = invocation.exitCode === 0 && !existsSync(bundlePath);
-      const completed = invocation.exitCode === 0 && !bundleMissing;
+      // Exit 4 is a completed evaluation whose decision is `block`: its
+      // bundle and result are written, so it is `completed` here and keeps
+      // its exit code in the manifest; the batch exit status reports it.
+      const evaluated = invocation.exitCode === 0 || invocation.exitCode === EVAL_EXIT_BLOCKED;
+      const bundleMissing = evaluated && !existsSync(bundlePath);
+      const completed = evaluated && !bundleMissing;
       const diagnostics = invocation.stderr.trim();
       entries.push({
         skill_dir: skill.directory,
@@ -585,6 +592,9 @@ export function registerEvalBatchCommand(program: Command): void {
           });
           printManifest(result, opts.json);
           if (result.manifest.summary.failed > 0) process.exitCode = 1;
+          else if (result.manifest.entries.some((entry) => entry.exit_code === EVAL_EXIT_BLOCKED)) {
+            process.exitCode = EVAL_EXIT_BLOCKED;
+          }
         } catch (error) {
           console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
           process.exitCode = 1;

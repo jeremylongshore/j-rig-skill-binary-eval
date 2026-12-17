@@ -51,11 +51,17 @@ evidence outrank prose claims.
 
 ## Exit Status
 
-- `0`: evaluation completed. Inspect the JSON decision; it may be `ship`,
-  `warn`, `block`, or `obsolete_review`.
-- `1`: package or runtime failure prevented normal completion.
-- `2`: the judge path failed or nothing was evaluated. Error evidence may exist,
-  but no valid rollout decision should be claimed.
+- `0`: evaluation completed and no model decided `block`. Inspect the JSON
+  decision; it may be `ship`, `warn`, or `obsolete_review`.
+- `1`: package, usage or runtime failure prevented normal completion.
+- `2`: a provider the evaluation depends on failed, so at least one model was
+  not fully evaluated. Error evidence exists, but no valid rollout decision
+  should be claimed. The legacy `report.decision` for that model is `block`.
+- `3`: a budget limit stopped the run cleanly, without a verdict.
+- `4`: evaluation completed and at least one model's decision is `block`. The
+  JSON result and bundle are written.
+
+Precedence when several apply: `3`, then `2`, then `4`.
 
 ## Evidence
 

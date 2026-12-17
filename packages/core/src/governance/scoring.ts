@@ -33,6 +33,14 @@ export interface BuildLaunchReportOptions {
    * additive `report.adoptionVerdict` field; the `RolloutDecision` is untouched.
    */
   readonly adoptionVerdict?: AdoptionVerdictSummary;
+  /**
+   * Why the evaluation did not complete (for example an evaluator
+   * infrastructure failure, 000-docs/037). When set, the report fails closed:
+   * `decision` is `block`, the reason is the first blocker, and `reasoning`
+   * says the skill was not evaluated. A score computed over whatever criteria
+   * survived is not a measurement, so it can never read as `ship`.
+   */
+  readonly evaluationError?: string;
 }
 
 /**
@@ -110,6 +118,7 @@ export function computeScoreCard(
  * Determine the rollout decision based on score card and baseline.
  *
  * Decision rules (non-negotiable):
+ * - Zero criteria graded → BLOCK (nothing was evaluated, so nothing can ship)
  * - Any blocker failure → BLOCK
  * - Any sacred regression → BLOCK
  * - Obsolete candidate → OBSOLETE_REVIEW
@@ -122,6 +131,7 @@ export function computeScoreCard(
  * so the decision lands on WARN: never a noise-BLOCK, never a false SHIP.
  */
 export function decideRollout(score: ScoreCard, isObsolete: boolean = false): RolloutDecision {
+  if (score.total_criteria === 0) return "block";
   if (score.blocker_failures > 0) return "block";
   if (score.sacred_regressions > 0) return "block";
   if (isObsolete) return "obsolete_review";
@@ -146,10 +156,19 @@ export function buildLaunchReport(
   isObsolete: boolean,
   opts: BuildLaunchReportOptions = {},
 ): LaunchReport {
-  const decision = decideRollout(score, isObsolete);
+  const evaluationError = opts.evaluationError;
+  const decision: RolloutDecision =
+    evaluationError !== undefined ? "block" : decideRollout(score, isObsolete);
 
   const blockers: string[] = [];
   const warnings: string[] = [];
+
+  if (evaluationError !== undefined) {
+    blockers.push(`evaluation incomplete: ${evaluationError}`);
+  }
+  if (score.total_criteria === 0) {
+    blockers.push("no criteria were graded; nothing was evaluated");
+  }
 
   if (score.blocker_failures > 0) {
     // "criterion evaluations", not "criteria": the count is per judgment row,
@@ -182,13 +201,15 @@ export function buildLaunchReport(
   }
 
   const reasoning =
-    decision === "ship"
-      ? `All ${score.total_criteria} criteria passed. Ready to ship.`
-      : decision === "block"
-        ? `Release blocked: ${blockers.join("; ")}`
-        : decision === "obsolete_review"
-          ? "Skill flagged for obsolete review — baseline model matches skill performance."
-          : `${score.passed}/${score.total_criteria} criteria passed with warnings.`;
+    evaluationError !== undefined
+      ? `Not evaluated, release blocked: ${evaluationError}`
+      : decision === "ship"
+        ? `All ${score.total_criteria} criteria passed. Ready to ship.`
+        : decision === "block"
+          ? `Release blocked: ${blockers.join("; ")}`
+          : decision === "obsolete_review"
+            ? "Skill flagged for obsolete review — baseline model matches skill performance."
+            : `${score.passed}/${score.total_criteria} criteria passed with warnings.`;
 
   return {
     skill_name: skillName,

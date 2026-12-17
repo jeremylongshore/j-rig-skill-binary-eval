@@ -279,6 +279,49 @@ describe("launch report", () => {
   });
 });
 
+describe("launch report fails closed on a non-evaluation", () => {
+  const empty: ReturnType<typeof computeScoreCard> = {
+    total_criteria: 0,
+    passed: 0,
+    failed: 0,
+    unsure: 0,
+    blocker_failures: 0,
+    sacred_regressions: 0,
+    pass_rate: 0,
+  };
+
+  it("decides BLOCK, never SHIP, when zero criteria were graded", () => {
+    expect(decideRollout(empty)).toBe("block");
+    expect(decideRollout(computeScoreCard([], []))).toBe("block");
+    const report = buildLaunchReport("test-skill", empty, [], [], false);
+    expect(report.decision).toBe("block");
+    expect(report.reasoning).not.toContain("Ready to ship");
+    expect(report.reasoning).toContain("no criteria were graded");
+    expect(report.blockers).toContain("no criteria were graded; nothing was evaluated");
+  });
+
+  it("decides BLOCK and names the failure when the evaluation errored, even over passing criteria", () => {
+    const allPass: ReturnType<typeof computeScoreCard> = {
+      ...empty,
+      total_criteria: 3,
+      passed: 3,
+      pass_rate: 1,
+    };
+    const reason =
+      "provider_failure/execution [deepseek output_token_limit]: execution provider failed on 1 of 9 test case(s); the evaluation is incomplete: empty output";
+    const report = buildLaunchReport("test-skill", allPass, [], [], false, {
+      evaluationError: reason,
+    });
+    expect(report.decision).toBe("block");
+    expect(report.reasoning).toBe(`Not evaluated, release blocked: ${reason}`);
+    expect(report.blockers[0]).toBe(`evaluation incomplete: ${reason}`);
+    // An obsolete flag does not soften an incomplete evaluation either.
+    expect(
+      buildLaunchReport("test-skill", allPass, [], [], true, { evaluationError: reason }).decision,
+    ).toBe("block");
+  });
+});
+
 describe("stability gate (noise-robust blocker scoring)", () => {
   const blockerCriterion = criterion({
     id: "b1",

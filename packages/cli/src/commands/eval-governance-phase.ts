@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   computeScoreCard,
-  decideRollout,
   buildLaunchReport,
   detectRegressions,
   buildSkillPromotionEvidence,
@@ -17,10 +16,21 @@ import {
 import type { TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
 import type { SkillEvalSpec } from "../lib/loaders.js";
 import { buildGraderSnapshot } from "./eval-grader-snapshot.js";
+import {
+  infrastructureFailureReason,
+  type EvalInfrastructureFailure,
+} from "./eval-infrastructure-failure.js";
 
 type GovernanceInput = Parameters<typeof buildGraderSnapshot>[0] & {
   opts: { json?: boolean };
   incompleteEvaluation?: boolean;
+  /**
+   * The infrastructure failure that made the evaluation incomplete, if any. Its
+   * signed reason makes the legacy LaunchReport fail closed (`block`, reasoning
+   * names the failure) so a consumer reading `report.decision` cannot ship a
+   * non-evaluation.
+   */
+  evaluationFailure?: EvalInfrastructureFailure | null;
   regressionBaselineSnapshot?: ReturnType<typeof loadRegressionBaselineSnapshot>;
   spec: SkillEvalSpec;
   allJudgments: JudgmentResult[];
@@ -98,7 +108,6 @@ export function evaluateModelGovernance(input: GovernanceInput) {
     // unstable to reproduce is too unstable to BLOCK (or sign) on.
     min_blocker_agreement: spec.min_blocker_agreement,
   });
-  const decision = decideRollout(scoreCard, isObsolete);
   const report = buildLaunchReport(
     skillName,
     scoreCard,
@@ -108,8 +117,17 @@ export function evaluateModelGovernance(input: GovernanceInput) {
     // DR-103 D5 B5.1: inject `now` so the launch-report artifact is
     // replayable (the determinism the adoption signal's bandit-rejection
     // rests on). One timestamp per model run.
-    { now: new Date(modelStart).toISOString() },
+    {
+      now: new Date(modelStart).toISOString(),
+      ...(input.evaluationFailure
+        ? { evaluationError: infrastructureFailureReason(input.evaluationFailure) }
+        : {}),
+    },
   );
+  // One decision for the whole result: the top-level `decision` and
+  // `report.decision` must never disagree (an incomplete evaluation is
+  // `block` in both, never a recomputed `ship`).
+  const decision = report.decision;
 
   // The legacy skill evaluator predates the generic Run/Grade
   // substrate, so make its effective grader explicit and immutable
@@ -151,7 +169,10 @@ export function evaluateModelGovernance(input: GovernanceInput) {
     isObsolete,
     rolloutDecision: report.decision,
   });
-  return { regressions, ranRegression, scoreCard, decision, report, promotionEvidence };
+  // A completed evaluation that decided `block` (exit 4). An incomplete one is
+  // also `block` in the report, but it exits 2 as an infrastructure failure.
+  const blocked = decision === "block" && !input.evaluationFailure;
+  return { regressions, ranRegression, scoreCard, decision, report, promotionEvidence, blocked };
 }
 
 /**

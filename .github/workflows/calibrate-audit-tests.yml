@@ -53,11 +53,21 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           raw="$RUNNER_TEMP/private-calibration"
           mkdir "$raw"
+          # j-rig eval exits 4 when the evaluation completes with a `block`
+          # decision. That is a measured prior like warn or ship: its bundle and
+          # result are written and collect.py records the decision, so continue.
+          # Every other non-zero exit (crash, provider error, budget stop) fails.
+          status=0
           timeout 20m node packages/cli/dist/index.js eval "$skill" \
             --provider minimax --models MiniMax-M3 --spec "$skill/eval-spec.yaml" \
             --samples 5 --run-self-test --require-reviewed --execution-capability-profile text-only-v1 \
             --emit-bundle "$raw/prior.statements.json" --db "$raw/run.db" --json \
-            >"$raw/result.json" 2>"$raw/evaluation.log"
+            >"$raw/result.json" 2>"$raw/evaluation.log" || status=$?
+          if [ "$status" -eq 4 ]; then
+            echo "::notice::j-rig eval completed with a block decision (exit 4)"
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
       - name: Check evidence and prepare the public files
         run: python3 ci/audit-tests-calibration/collect.py
       - name: Attest prior statement and numeric cost receipt

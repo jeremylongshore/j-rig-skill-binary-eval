@@ -258,8 +258,10 @@ call the evaluation depends on fails, `j-rig eval` records no verdict for that
 model and still emits evidence: a `gate-result/v1` row with
 `gate_decision: "error"`, the error class first in `gate_reasons`, and typed
 credential-free `metadata.error_detail`. The run is stored `failed` and the
-process exits 2. A partial outage counts: a score over the surviving criteria is
-not a measurement. HTTP 402 and messages such as `Insufficient Balance` are
+process exits 2. The legacy `report.decision` in the JSON result is `block` for
+that model, never `ship`. A partial outage counts: a score over the surviving criteria is
+not a measurement. A completed evaluation whose decision is `block` exits 4; see
+the [CLI README](packages/cli/README.md#exit-status) for every exit status. HTTP 402 and messages such as `Insufficient Balance` are
 non-retryable quota failures; completed responses with empty text remain valid
 boundary observations for tool-dependent skills. See
 [`037-AT-SPEC-real-provider-failure-boundary-2026-08-02.md`](000-docs/037-AT-SPEC-real-provider-failure-boundary-2026-08-02.md).

@@ -21,6 +21,8 @@ interface FinalizeInput {
   skillSnapshotSha: string;
   spec: unknown;
   infrastructureFailureSeen: boolean;
+  /** At least one model completed with rollout decision `block`. */
+  blockDecisionSeen: boolean;
   retainedRollouts: RetainedRolloutRun[];
   startTime: number;
 }
@@ -40,6 +42,7 @@ export function finalizeEvaluation(input: FinalizeInput): void {
     skillSnapshotSha,
     spec,
     infrastructureFailureSeen,
+    blockDecisionSeen,
     retainedRollouts,
     startTime,
   } = input;
@@ -131,16 +134,23 @@ export function finalizeEvaluation(input: FinalizeInput): void {
   } else {
     console.log(chalk.dim(`Duration: ${formatDuration(duration)} | DB: ${opts.db}`));
   }
-  // Exit contract: 0 = evaluated (pass/fail/advisory are VERDICTS and are
-  // reported in the bundle, not the exit status — the rollout gate
-  // decides); 2 = a provider the evaluation depends on failed for at least one
-  // model, so that model was not (fully) evaluated (bundle still written,
-  // signed `error`, 000-docs/037); 1 = crash (catch
-  // below). Set after every artifact is flushed so consumers still get
-  // the bundle + JSON.
-  // 3 = a budget limit stopped the run cleanly (no verdict for the
-  // stopped model, later models not started); it wins over 2 because
-  // the refused calls it caused are not provider failures.
+  // Exit contract (set after every artifact is flushed, so consumers still
+  // get the bundle + JSON):
+  //   0 = every model was evaluated and none decided `block` (`ship`, `warn`
+  //       and `obsolete_review` are reported in the JSON and the bundle);
+  //   1 = crash or usage error (the catch in eval.ts);
+  //   2 = a provider the evaluation depends on failed for at least one model,
+  //       so that model was not (fully) evaluated (bundle still written,
+  //       signed `error`, 000-docs/037);
+  //   3 = a budget limit stopped the run cleanly (no verdict for the stopped
+  //       model, later models not started; 000-docs/047);
+  //   4 = the evaluation completed and at least one model's rollout decision
+  //       is `block`. A blocked skill must not look like a pass to a CI step
+  //       that trusts the exit status.
+  // Precedence: 3 > 2 > 4. A budget stop wins because the refused calls it
+  // caused are not provider failures; an incomplete evaluation wins over a
+  // block because a run with a missing verdict has no complete decision.
+  if (blockDecisionSeen) process.exitCode = 4;
   if (infrastructureFailureSeen) process.exitCode = 2;
   if (budgetStopSeen) process.exitCode = 3;
 }

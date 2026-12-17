@@ -28,7 +28,8 @@ import { recordEvaluatedModelCompletion } from "./eval-model-completion.js";
 import { reportEvalCost } from "./eval-cost-report.js";
 
 type ModelEvaluationResult =
-  { status: "budget-stopped" } | { status: "completed"; infrastructureFailureSeen: boolean };
+  | { status: "budget-stopped" }
+  | { status: "completed"; infrastructureFailureSeen: boolean; blockDecisionSeen: boolean };
 
 /** Run one model in order; the invocation alone decides whether another model starts. */
 export async function evaluateSingleModel(
@@ -62,6 +63,8 @@ export async function evaluateSingleModel(
     costSession,
   } = context;
   let infrastructureFailureSeen = false;
+  // A completed evaluation whose rollout decision is `block` (exit 4).
+  let blockDecisionSeen = false;
   const { modelStart, runId, costMeter, providers, correlation, executionMetadata } =
     startEvaluationModel(context, model);
   // Did any criterion or gate decision fail? Drives the terminal-state
@@ -289,11 +292,12 @@ export async function evaluateSingleModel(
       return { status: "budget-stopped" as const };
     }
 
-    const { ranRegression, scoreCard, decision, report, promotionEvidence } =
+    const { ranRegression, scoreCard, decision, report, promotionEvidence, blocked } =
       evaluateModelGovernance({
         opts,
         regressionBaselineSnapshot: context.regressionBaselineSnapshot,
         incompleteEvaluation: Boolean(evaluationFailure),
+        evaluationFailure,
         allJudgments,
         scoringCriteria,
         spec,
@@ -343,6 +347,7 @@ export async function evaluateSingleModel(
       runHadFailure = true;
     }
     if (infraFailure) infrastructureFailureSeen = true;
+    blockDecisionSeen = blocked;
     recordEvaluatedModelCompletion({
       gateId: `j-rig:local:${sanitizeSegment(skillName, "skill")}.${sanitizeSegment(model, "model")}`,
       infraFailure,
@@ -429,5 +434,5 @@ export async function evaluateSingleModel(
       : RuntimeTerminalState.JUDGED,
     durationMs: Date.now() - modelStart,
   });
-  return { status: "completed", infrastructureFailureSeen };
+  return { status: "completed", infrastructureFailureSeen, blockDecisionSeen };
 }

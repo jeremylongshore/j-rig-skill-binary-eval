@@ -20,6 +20,18 @@
 
 ### Fixed
 
+- **An errored evaluation no longer reports `ship`.** When a provider failure
+  makes an evaluation incomplete (signed `error` row, exit 2), the `--json`
+  result's legacy `report.decision` and top-level `decision` used to be
+  computed over the surviving criteria, so a run that graded nothing read
+  `"ship"` / `All 0 criteria passed. Ready to ship.` They are now `block`, and
+  `report.reasoning` and the first blocker name the failure. A run in which zero
+  criteria were graded is also `block`. Consumers reading `report.decision`
+  should still check `gate_decision` first.
+- `--run-self-test` together with `--no-functional` is refused as a usage error
+  (exit 1) before any provider call. The self-test used to run and its verdict
+  was silently dropped, with the run still exiting 0.
+
 - `j-rig validate` detects contracts from the parsed top-level
   `contract_version` field. A comment or nested field no longer selects the
   contract validator. See #443.
@@ -35,6 +47,18 @@
 
 ### Changed
 
+- **Behaviour change for CLI callers: a `block` decision now exits 4.**
+  `j-rig eval` used to exit 0 for every completed evaluation, including one whose
+  rollout decision was `block`, so a CI step that trusted the exit status passed
+  a blocked skill. It now exits 4 when at least one model decides `block`, after
+  the JSON result and bundle are written. `ship`, `warn` and `obsolete_review`
+  still exit 0; 1 (crash or usage), 2 (provider failure) and 3 (budget stop) are
+  unchanged, and 3 and 2 take precedence over 4. Scripts that run `j-rig eval`
+  under `set -e`, or treat any non-zero exit as a crash, must accept 4 as a
+  completed evaluation if they need to keep the evidence. `j-rig eval-batch`
+  counts an exit-4 skill as completed and exits 4 when none failed but one was
+  blocked. The nightly roster and the audit-tests calibration workflow accept
+  exit 4 and keep publishing the block. See the CLI README "Exit status" table.
 - Depend on `@intentsolutions/core` 0.13.0 (was 0.11.0 in 0.5.1). Evidence the
   CLI reads but did not just produce is validated with the kernel's reader
   schemas: the profiled `--regression-baseline` Statement, and the bundled

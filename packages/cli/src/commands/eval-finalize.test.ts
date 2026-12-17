@@ -30,6 +30,7 @@ function fixture() {
     skillSnapshotSha: "sha256:fixture",
     spec: { spec_version: "1.0" },
     infrastructureFailureSeen: false,
+    blockDecisionSeen: false,
     retainedRollouts: [],
     startTime: Date.now(),
   };
@@ -169,3 +170,26 @@ it.each([1, 2])("links the exact written bundle bytes to every run (%s rows)", (
     f.dispose();
   }
 });
+
+it.each([
+  { block: false, infra: false, budget: false, expected: 0 },
+  { block: true, infra: false, budget: false, expected: 4 },
+  { block: true, infra: true, budget: false, expected: 2 },
+  { block: true, infra: true, budget: true, expected: 3 },
+])(
+  "exits $expected for block=$block, provider failure=$infra, budget stop=$budget",
+  ({ block, infra, budget, expected }) => {
+    const f = fixture();
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      f.input.blockDecisionSeen = block;
+      f.input.infrastructureFailureSeen = infra;
+      f.input.budgetStopSeen = budget;
+      process.exitCode = 0;
+      finalizeEvaluation(f.input);
+      expect(process.exitCode).toBe(expected);
+    } finally {
+      f.dispose();
+    }
+  },
+);

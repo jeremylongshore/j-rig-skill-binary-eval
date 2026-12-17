@@ -8,8 +8,10 @@ const {
   EVIDENCE_RESERVE_MINUTES,
   SKILL_TIMEOUT_MS,
   executionEnvironment,
+  EVAL_EXIT_BLOCKED,
   headroomStatuses,
   infrastructureFailureReason,
+  runEval,
 } = rosterRunner;
 
 const REASON =
@@ -53,6 +55,28 @@ describe("nightly roster — evaluator infrastructure failure (exit 2)", () => {
     expect(infrastructureFailureReason(statements({ not: "an array" }))).toBeNull();
     expect(infrastructureFailureReason(statements("{ not json"))).toBeNull();
     expect(infrastructureFailureReason(join(tmpdir(), "jrig-roster-absent.json"))).toBeNull();
+  });
+});
+
+describe("nightly roster — blocked evaluation (exit 4)", () => {
+  const failWith = (status: number, stdout: string) => () => {
+    throw Object.assign(new Error(`Command failed with exit ${status}`), { status, stdout });
+  };
+
+  it("keeps a blocked skill's result so its evidence is published, not discarded as a crash", () => {
+    expect(EVAL_EXIT_BLOCKED).toBe(4);
+    expect(runEval("node", [], {}, failWith(4, '{"sonnet":{"decision":"block"}}'))).toBe(
+      '{"sonnet":{"decision":"block"}}',
+    );
+  });
+
+  it("returns stdout for a clean exit and still throws on every other non-zero exit", () => {
+    expect(runEval("node", [], {}, () => "{}")).toBe("{}");
+    for (const status of [1, 2, 3]) {
+      expect(() => runEval("node", [], {}, failWith(status, "{}"))).toThrow(
+        `Command failed with exit ${status}`,
+      );
+    }
   });
 });
 

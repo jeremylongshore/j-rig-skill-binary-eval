@@ -36,6 +36,11 @@ with Refiner. The following package changes are on main after that release.
 - [CLI](packages/cli/CHANGELOG.md) adds authored-case import, bounded judge
   replay, native request pacing and an opt-in text-only execution profile. It
   binds regression comparisons to measured inputs and reports failed case positions.
+  **Changed:** `j-rig eval` now exits 4 when an evaluation completes with a
+  `block` decision (it exited 0); callers that treat non-zero as a crash must
+  accept 4. **Fixed:** an errored or zero-criteria evaluation no longer reports
+  `report.decision: "ship"`, and `--run-self-test` with `--no-functional` is
+  refused instead of silently skipping the self-test.
 - [Refiner](packages/refiner/CHANGELOG.md) adds frozen, quality-gated paired
   assessment, reviewed rollout and golden sources, and durable cost admission
   and usage receipts for proposal, scoring and assessment calls.
