@@ -1,6 +1,6 @@
 # Changelog
 
-## Rollout gate — Unreleased
+## Rollout gate — 2.5.0 — 2026-12-17
 
 ### Changed
 
@@ -10,6 +10,12 @@
   required gate it claims blocks. A statement of another predicate type is kept
   and not interpreted. Neither rejects the bundle on its own; a bundle with no
   valid row blocks, and a malformed row still blocks. Rows now carry a `status`.
+  Decisions change in exactly two ways against 2.4.0, both from blocking to
+  allowing: a bundle whose required gates are covered by valid passing rows now
+  allows when it also carries (a) a not-valid row for a gate the policy does not
+  require, or (b) a statement of another predicate type. Every other input class
+  checked decides as 2.4.0 did, including every not-valid row that claims a
+  required gate.
 
 ## Rollout gate — 2.4.0 — 2026-12-16
 
