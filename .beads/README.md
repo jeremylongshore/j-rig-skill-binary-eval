@@ -26,7 +26,7 @@ bd show <issue-id>
 bd update <issue-id> --claim
 bd update <issue-id> --status done
 
-# Sync with Dolt remote
+# Push the shared store to its own Dolt remote (never this repository)
 bd dolt push
 ```
 

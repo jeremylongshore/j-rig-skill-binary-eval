@@ -1,5 +1,6 @@
 # Dolt database (managed by Dolt, not git)
 dolt/
+embeddeddolt/
 dolt-access.lock
 
 # Runtime files
@@ -76,3 +77,6 @@ bd.db
 # export written here is the WHOLE estate. Never track it in a public repo.
 issues.jsonl
 export-state.json
+
+# Any JSONL export (issues, events, interactions) is local-only. Never track it in a public repo.
+*.jsonl
