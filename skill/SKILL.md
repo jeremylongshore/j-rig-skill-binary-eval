@@ -108,7 +108,7 @@ one model's decision is `block`; the JSON and bundle are written. Exit code `1`
 means a package, usage or runtime failure. Exit code `2` means a provider the
 evaluation depends on failed, so nothing valid was evaluated for that model;
 retain the generated error evidence and do not manufacture a rollout decision.
-Exit code `3` means a budget limit stopped the run without a verdict.
+Exit code `3` means a budget limit stopped the run before a decision was reached.
 
 ### Step 5: Report evidence
 
