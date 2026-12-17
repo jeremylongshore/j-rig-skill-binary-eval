@@ -53,4 +53,5 @@
 # - github.org
 # - github.repo
 
-sync.remote: "git+https://github.com/jeremylongshore/j-rig-skill-binary-eval.git"
+# Task records for this repo live in a shared store outside this repository, reached through .beads/redirect.
+# Never configure a sync remote that points at a public repository.
