@@ -509,7 +509,6 @@ describe("decide — forward-compatible rows (reader schema)", () => {
     for (const run of [decide, decideAuthenticated]) {
       for (const extra of [
         { commit_sha: "not-a-sha" },
-        { gate_decision: "NOT_APPLICABLE" },
         { gate_decision: "advisory", advisory_severity: undefined },
         { coverage: { dimensions_evaluated: "lines", dimensions_skipped: [] } },
       ]) {
@@ -543,5 +542,153 @@ describe("decide — forward-compatible rows (reader schema)", () => {
       coverage: { dimensions_evaluated: ["lines"], dimensions_skipped: [], also_evaluated: [] },
     });
     expect(decide([evaluated], policy).decision).toBe("allow");
+  });
+});
+
+// Core 0.14.0 per-row readers (Core RFC 017 § 8): an unknown value in a closed
+// member is never a pass, a row that is not valid is not covered, a not-valid
+// row never rejects the bundle, and a statement of another predicate type is
+// kept and not interpreted. A malformed row stays fail-closed.
+describe("decide — per-row reading (Core RFC 017 § 8)", () => {
+  const OTHER_PREDICATE = "https://slsa.dev/provenance/v1";
+
+  function withPredicate(extra: Record<string, unknown>, opts: StatementOptions = {}) {
+    const row = makeStatement(opts) as { predicate: Record<string, unknown> };
+    row.predicate = { ...row.predicate, ...extra };
+    return row;
+  }
+
+  function otherPredicateStatement() {
+    return { ...makeStatement(), predicateType: OTHER_PREDICATE, predicate: { builder: "x" } };
+  }
+
+  const UNKNOWN_VALUES: Record<string, unknown>[] = [
+    { gate_decision: "quarantined" },
+    { gate_decision: "NOT_APPLICABLE" },
+    { gate_decision: "advisory", advisory_severity: "critical" },
+    { replay_fidelity_level: "RF-9" },
+    { coverage_detail: [{ id: "lines", status: "sampled" }] },
+  ];
+
+  it("never ships on a row whose closed member holds an unknown value", () => {
+    for (const run of [decide, decideAuthenticated]) {
+      for (const extra of UNKNOWN_VALUES) {
+        const result = run([withPredicate(extra)], BASE_POLICY);
+        expect(result.decision).toBe("block");
+        expect(result.evaluated.rows).toEqual([
+          {
+            index: 0,
+            status: "not_valid",
+            gate_id: "audit-harness:ci:escape-scan",
+            gate_decision: null,
+            valid: false,
+            blocking: false,
+            reasons: [],
+            detail: expect.stringContaining("is not a value this reader knows"),
+          },
+        ]);
+        expect(result.evaluated.required_gates).toEqual([
+          { pattern: "audit-harness:ci:escape-scan", status: "missing", matched_gate_ids: [] },
+        ]);
+        expect(result.reasons).toEqual([
+          "no valid gate-result/v1 row in bundle: nothing to attest a rollout on",
+          "required gate 'audit-harness:ci:escape-scan' not covered: not-valid row(s) at " +
+            "index 0 (an unknown value is never a pass)",
+        ]);
+      }
+    }
+  });
+
+  it("does not let a valid passing row outvote a not-valid row for the same gate", () => {
+    const result = decide([makeStatement(), withPredicate({ gate_decision: "quarantined" })], {
+      required_gates: ["audit-harness:ci:*"],
+    });
+    expect(result.decision).toBe("block");
+    expect(result.evaluated.required_gates).toEqual([
+      {
+        pattern: "audit-harness:ci:*",
+        status: "not-passing",
+        matched_gate_ids: ["audit-harness:ci:escape-scan"],
+      },
+    ]);
+    expect(result.reasons).toEqual([
+      "required gate 'audit-harness:ci:*' not covered: not-valid row(s) at index 1 " +
+        "(an unknown value is never a pass)",
+    ]);
+  });
+
+  it("blocks a bundle with no valid row even when no gate is required", () => {
+    for (const rows of [
+      [withPredicate({ gate_decision: "quarantined" })],
+      [otherPredicateStatement()],
+    ]) {
+      const result = decide(rows, { required_gates: [] });
+      expect(result.decision).toBe("block");
+      expect(result.reasons).toEqual([
+        "no valid gate-result/v1 row in bundle: nothing to attest a rollout on",
+      ]);
+    }
+  });
+
+  it("reads a mixed bundle row by row without rejecting it", () => {
+    const rows = [
+      makeStatement(),
+      otherPredicateStatement(),
+      withPredicate({ gate_decision: "quarantined" }, { gateId: "audit-harness:ci:crap" }),
+    ];
+    for (const bundle of [rows, { bundle_format: "json-array", rows }]) {
+      const parsed = parseBundle(bundle);
+      expect(parsed.rows.map((r) => [r.index, r.status, r.claimed_gate_id])).toEqual([
+        [0, "valid", null],
+        [1, "other_predicate", null],
+        [2, "not_valid", "audit-harness:ci:crap"],
+      ]);
+      expect(parsed.rows[1]?.error).toBe(
+        `statement of another predicate type '${OTHER_PREDICATE}' (kept, not interpreted)`,
+      );
+      expect(parsed.rows[2]?.error).toContain("predicate.gate_decision");
+
+      const result = decide(bundle, BASE_POLICY);
+      expect(result.decision).toBe("allow");
+      expect(result.reasons).toEqual([]);
+      expect(result.evaluated.rows.map((r) => [r.status, r.gate_id, r.valid, r.blocking])).toEqual([
+        ["valid", "audit-harness:ci:escape-scan", true, false],
+        ["other_predicate", null, false, false],
+        ["not_valid", "audit-harness:ci:crap", false, false],
+      ]);
+    }
+  });
+
+  it("applies allow_unknown_gates=false to a not-valid row, never to another predicate", () => {
+    const result = decide(
+      [
+        makeStatement(),
+        otherPredicateStatement(),
+        withPredicate({ gate_decision: "quarantined" }, { gateId: "audit-harness:ci:crap" }),
+      ],
+      { ...BASE_POLICY, allow_unknown_gates: false },
+    );
+    expect(result.decision).toBe("block");
+    expect(result.evaluated.rows.map((r) => r.blocking)).toEqual([false, false, true]);
+    expect(result.reasons).toHaveLength(1);
+    expect(result.reasons[0]).toMatch(
+      /^unknown gate 'audit-harness:ci:crap' at index 2 not allowed \(allow_unknown_gates=false\); the row is not valid: predicate\.gate_decision: /,
+    );
+  });
+
+  it("still fails closed on a malformed row inside an otherwise readable bundle", () => {
+    for (const run of [decide, decideAuthenticated]) {
+      const result = run([makeStatement(), otherPredicateStatement(), { junk: 1 }], BASE_POLICY);
+      expect(result.decision).toBe("block");
+      expect(result.evaluated.rows[2]).toMatchObject({
+        index: 2,
+        status: "malformed",
+        gate_id: null,
+        valid: false,
+        blocking: true,
+      });
+      expect(result.reasons).toHaveLength(1);
+      expect(result.reasons[0]).toMatch(/^schema-invalid row at index 2: /);
+    }
   });
 });

@@ -47,6 +47,15 @@
 
 ### Changed
 
+- Depend on `@intentsolutions/core` 0.14.0 (was 0.13.0). The bundled
+  `@j-rig/core` reads evidence it did not produce with the kernel per-row
+  reader (Core RFC 017 § 8): `readBundle` reports a row with an unknown value in
+  a closed `gate-result/v1` member, or a statement of another predicate type,
+  in a new `notValid` list instead of `errors`; such a row is never returned as
+  a valid row. Malformed rows stay in `errors`. `--regression-baseline` refuses
+  a baseline that is not valid or of another predicate type with a message
+  naming the status and the finding, as it refused it before as a parse error.
+
 - **Behaviour change for CLI callers: a `block` decision now exits 4.**
   `j-rig eval` used to exit 0 for every completed evaluation, including one whose
   rollout decision was `block`, so a CI step that trusted the exit status passed

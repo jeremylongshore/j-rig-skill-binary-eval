@@ -1,5 +1,16 @@
 # Changelog
 
+## Rollout gate — Unreleased
+
+### Changed
+
+- Read each row with the per-row reader of the bundled `@intentsolutions/core`,
+  now 0.14.0 (Core RFC 017 § 8). A row with an unknown value in a closed member
+  is reported as not valid: never a pass, never covering a required gate, and a
+  required gate it claims blocks. A statement of another predicate type is kept
+  and not interpreted. Neither rejects the bundle on its own; a bundle with no
+  valid row blocks, and a malformed row still blocks. Rows now carry a `status`.
+
 ## Rollout gate — 2.4.0 — 2026-12-16
 
 ### Added

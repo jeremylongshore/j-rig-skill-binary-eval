@@ -1,6 +1,7 @@
 import {
-  EvidenceStatementReaderSchema,
+  describeStatementRead,
   isFunctionallyExecuted,
+  readStatementRow,
   selectCriteriaForTestCase,
   type JudgmentResult,
 } from "@j-rig/core";
@@ -10,10 +11,17 @@ import { TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
 export function readProfiledStatement(raw: unknown) {
   if (!Array.isArray(raw) || raw.length !== 1)
     throw new Error("--regression-baseline requires one reviewed profiled rollout Statement");
-  // Reader schema: the baseline is a reviewed Statement from an earlier run,
+  // Per-row reader: the baseline is a reviewed Statement from an earlier run,
   // possibly written by a later CLI. Unknown predicate keys are dropped; every
-  // known field and invariant is still enforced.
-  const statement = EvidenceStatementReaderSchema.parse(raw[0]);
+  // known field and invariant is still enforced. A row with a value this kernel
+  // does not know, or a statement of another predicate type, is not valid and
+  // is never accepted as a baseline.
+  const read = readStatementRow(raw[0]);
+  if (!read.statement)
+    throw new Error(
+      `--regression-baseline Statement is ${read.status.replace("_", " ")}: ${describeStatementRead(read)}`,
+    );
+  const statement = read.statement;
   const predicate = statement.predicate;
   const meta = predicate.metadata;
   const identity = meta?.execution_capability_profile as
