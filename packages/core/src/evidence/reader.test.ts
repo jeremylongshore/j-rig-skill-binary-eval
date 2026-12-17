@@ -70,6 +70,7 @@ describe("readBundle", () => {
     expect(readBundle(path)).toEqual({
       rows: [],
       errors: [{ rowIndex: -1, source: path, message: "file system error: read refused" }],
+      notValid: [],
     });
   });
 
@@ -80,6 +81,7 @@ describe("readBundle", () => {
     expect(readBundle(tmpDir)).toEqual({
       rows: [],
       errors: [{ rowIndex: -1, source: tmpDir, message: "file system error: listing refused" }],
+      notValid: [],
     });
   });
 
@@ -105,6 +107,38 @@ describe("readBundle", () => {
     const result = readBundle(path);
     expect(result.errors).toEqual([]);
     expect(result.rows).toEqual([goodRow]);
+  });
+
+  it("reads a mixed bundle row by row: unknown values and other predicates are kept, not valid", () => {
+    const path = join(tmpDir, "mixed.json");
+    const unknownValue = { ...goodRow, predicate: { ...goodRow.predicate, gate_decision: "held" } };
+    const otherPredicate = {
+      ...goodRow,
+      predicateType: "https://slsa.dev/provenance/v1",
+      predicate: { builder: "x" },
+    };
+    writeFileSync(path, JSON.stringify([goodRow, unknownValue, otherPredicate, { junk: 1 }]));
+    const result = readBundle(path);
+    expect(result.rows).toEqual([goodRow]);
+    expect(result.notValid).toEqual([
+      {
+        rowIndex: 1,
+        source: `${path}#[1]`,
+        status: "not_valid",
+        message:
+          'predicate.gate_decision: "held" is not a value this reader knows. The row is kept and is not valid.',
+      },
+      {
+        rowIndex: 2,
+        source: `${path}#[2]`,
+        status: "other_predicate",
+        message:
+          "statement of another predicate type 'https://slsa.dev/provenance/v1' (kept, not interpreted)",
+      },
+    ]);
+    // A malformed row is still an error, exactly as before.
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatchObject({ rowIndex: 3, source: `${path}#[3]` });
   });
 
   it("reads a single-Statement .json file", () => {

@@ -38,14 +38,17 @@ const result = decide(bundle, policy);
 1. v2 plain array of in-toto Statements (kernel `EvidenceBundlePayload`)
 2. v1 legacy container `{ "bundle_format": "json-array", "rows": [...] }`
 
-Row validation reuses `@j-rig/core`'s `EvidenceStatementReaderSchema` (the kernel
-`@intentsolutions/core` gate-result/v1 reader statement schema plus j-rig's secondary
-cross-field invariants) — no schema is re-declared here.
+Rows are read one at a time with `@j-rig/core`'s `readStatementRows`, which
+delegates to the kernel per-row reader `readEvidenceBundlePayload`
+(`@intentsolutions/core` 0.14.0, bundled) and keeps j-rig's secondary cross-field
+invariants. No schema is re-declared here.
 
 ### Rows from a newer producer
 
-The gate reads rows it did not produce, so it validates them with the kernel's
-reader schema (`@intentsolutions/core` 0.13.0, bundled):
+The gate reads rows it did not produce, so it reads them with the kernel's
+per-row reader (Core RFC 017 § 8). Each row is `valid`, `not_valid`,
+`other_predicate` or `malformed`, reported as `status` on every
+`ParsedRow` and `EvaluatedRow`:
 
 - Every field the bundled kernel knows is checked exactly as a producer's
   strict writer schema checks it, including the cross-field rules and the
@@ -58,8 +61,21 @@ reader schema (`@intentsolutions/core` 0.13.0, bundled):
   `predicateType`, `predicate` or `extensions` is still schema-invalid.
 - Your input is not modified. Verify signatures over the original bytes.
   `ParsedRow.statement` is the parsed row, without the dropped keys.
+- **`not_valid`**: a closed member (`gate_decision`, `advisory_severity`,
+  `replay_fidelity_level`, `coverage_detail[].status`) holds a value the bundled
+  kernel does not know. The row is kept and reported with `detail`, but it has no
+  `gate_decision`, is never a pass and never satisfies a required gate. A
+  required gate that a not-valid row claims is not covered and blocks, even if a
+  valid row for the same gate passes. A not-valid row does not by itself reject
+  the bundle, except that its claimed gate ID still counts for
+  `allow_unknown_gates: false`.
+- **`other_predicate`**: a well-formed in-toto statement of another predicate
+  type. It is kept and not interpreted: it never blocks, passes or covers anything.
+- A bundle without at least one valid row blocks, whatever the policy requires.
 
 Up to 2.3.0 an unknown predicate key made the row schema-invalid and blocked.
+Up to 2.4.0 an unknown closed value or another predicate type made the row
+schema-invalid and blocked the whole bundle.
 
 ## Fail-closed semantics
 
@@ -70,8 +86,10 @@ contributing reason listed:
 | --- | --- |
 | Malformed bundle (not array, not known container) | block |
 | Empty bundle (zero rows) | block |
-| Schema-invalid row | block, citing the row index |
-| Required gate pattern matches no row | block |
+| Malformed (schema-invalid) row | block, citing the row index |
+| No valid `gate-result/v1` row | block |
+| Required gate claimed by a not-valid row (unknown closed value) | block |
+| Required gate pattern matches no valid row | block |
 | Required gate matched but any matched row is not `pass` | block |
 | Required gate matched by a `pass` row whose `coverage.dimensions_evaluated` is empty, when `require_evaluated_dimensions: true` | block |
 | Any row with a forbidden decision (`fail` + `error` by default) | block |

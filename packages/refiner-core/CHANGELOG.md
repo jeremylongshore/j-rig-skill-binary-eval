@@ -22,6 +22,12 @@
 
 ### Changed
 
+- Depend on `@intentsolutions/core` 0.14.0 and accept it as a peer with
+  `^0.14.0` (was `^0.13.0`). `CONSUMED_KERNEL_VERSION` is `"0.14.0"`, so
+  `isBaselineSupersededByKernel(version, CONSUMED_KERNEL_VERSION)` now reports a
+  baseline recorded against Core 0.13.x or earlier as superseded. A host on Core
+  0.13.x must move to 0.14.x to satisfy the peer range. No refiner-core code path
+  changed.
 - Depend on `@intentsolutions/core` 0.13.0 (was 0.11.0 in 0.5.1) and accept it
   as a peer with `^0.13.0`. `CONSUMED_KERNEL_VERSION` is `"0.13.0"`, so
   `isBaselineSupersededByKernel(version, CONSUMED_KERNEL_VERSION)` reports a

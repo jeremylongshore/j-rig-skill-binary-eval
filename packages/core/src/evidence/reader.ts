@@ -15,25 +15,37 @@
  *      using the new required flags (P2 reader comment fix).
  *
  * All forms normalize to the same in-memory shape: EvidenceStatement[].
- * Each row is independently validated with the READER statement schema: a key
- * the pinned kernel does not define in the gate-result/v1 predicate body is
- * dropped from the returned row, never a reason to reject it. Known-field and
- * invariant violations are still row errors. R2 row-independence: a malformed row
- * is reported but does not invalidate sibling rows; the caller decides how to
- * handle a partial-failure bundle.
+ * Each row is read on its own with the kernel per-row reader (Core RFC 017 § 8,
+ * via `readStatementRows`): a key the pinned kernel does not define in the
+ * gate-result/v1 predicate body is dropped from the returned row, never a
+ * reason to reject it. Known-field and invariant violations are row errors.
+ * A row whose closed member holds a value the pinned kernel does not know, or a
+ * statement of another predicate type, is neither a row nor an error: it is
+ * reported in `notValid`, kept, and never counted as valid evidence.
+ * R2 row-independence: no row invalidates a sibling row; the caller decides how
+ * to handle a partial-failure bundle.
  */
 import { readFileSync, openSync, fstatSync, closeSync, readdirSync } from "node:fs";
 import { resolve, extname, join } from "node:path";
-import {
-  EvidenceStatementReaderSchema,
-  type EvidenceStatement,
-} from "../schemas/evidence-bundle.js";
+import type { EvidenceStatement } from "../schemas/evidence-bundle.js";
+import { describeStatementRead, readStatementRow } from "./statement-reader.js";
 
 export interface ReadBundleResult {
   /** Successfully validated Statements. */
   rows: EvidenceStatement[];
-  /** Per-row errors, with array index into the source container. */
+  /** Per-row errors (malformed rows, unreadable input), with index into the source container. */
   errors: { rowIndex: number; source: string; message: string }[];
+  /**
+   * Rows that are kept but are not valid evidence: an unknown value in a closed
+   * gate-result/v1 member (`not_valid`) or a statement of another predicate type
+   * (`other_predicate`). Never a pass; never covers anything.
+   */
+  notValid: {
+    rowIndex: number;
+    source: string;
+    status: "not_valid" | "other_predicate";
+    message: string;
+  }[];
 }
 
 /**
@@ -49,7 +61,7 @@ export interface ReadBundleResult {
  * Returns the union of all valid rows and a per-row error list.
  */
 export function readBundle(path: string): ReadBundleResult {
-  const result: ReadBundleResult = { rows: [], errors: [] };
+  const result: ReadBundleResult = { rows: [], errors: [], notValid: [] };
   const absPath = resolve(path);
   let raw = "";
   let entries: string[] | undefined;
@@ -167,19 +179,20 @@ function validateRow(
   source: string,
   result: ReadBundleResult,
 ): void {
-  // Reader schema: this bundle came from disk, so it may have been written by
+  // Per-row reader: this bundle came from disk, so it may have been written by
   // a producer on a later kernel minor. Unknown predicate keys are dropped;
   // every known field and invariant is still enforced.
-  const check = EvidenceStatementReaderSchema.safeParse(raw);
-  if (check.success) {
-    result.rows.push(check.data);
-  } else {
-    result.errors.push({
+  const read = readStatementRow(raw);
+  if (read.statement) {
+    result.rows.push(read.statement);
+  } else if (read.status === "not_valid" || read.status === "other_predicate") {
+    result.notValid.push({
       rowIndex,
       source,
-      message: check.error.issues
-        .map((i) => `${i.path.join(".") || "<root>"}: ${i.message}`)
-        .join("; "),
+      status: read.status,
+      message: describeStatementRead(read),
     });
+  } else {
+    result.errors.push({ rowIndex, source, message: describeStatementRead(read) });
   }
 }

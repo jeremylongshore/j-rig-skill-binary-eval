@@ -44,6 +44,21 @@ describe("readProfiledStatement (--regression-baseline reader)", () => {
     );
   });
 
+  it("refuses a baseline whose closed member holds an unknown value as not valid", () => {
+    expect(() => readProfiledStatement(withPredicate({ gate_decision: "quarantined" }))).toThrow(
+      /--regression-baseline Statement is not valid: predicate\.gate_decision: "quarantined" is not a value this reader knows/,
+    );
+  });
+
+  it("refuses a statement of another predicate type without interpreting it", () => {
+    const rows = baseline() as unknown as Record<string, unknown>[];
+    rows[0] = { ...rows[0], predicateType: "https://example.org/other/v1" };
+    expect(() => readProfiledStatement(rows)).toThrow(
+      "--regression-baseline Statement is other predicate: statement of another predicate type " +
+        "'https://example.org/other/v1' (kept, not interpreted)",
+    );
+  });
+
   it("still rejects an unknown key on the in-toto envelope", () => {
     const rows = baseline() as unknown as Record<string, unknown>[];
     rows[0] = { ...rows[0], signed_by: "someone" };

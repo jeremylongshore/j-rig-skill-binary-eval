@@ -38,6 +38,13 @@ export {
 
 export { readBundle, type ReadBundleResult } from "./reader.js";
 export {
+  readStatementRows,
+  readStatementRow,
+  describeStatementRead,
+  type StatementRead,
+  type StatementReadStatus,
+} from "./statement-reader.js";
+export {
   composeStatement,
   writeBundle,
   serializeStatement,
