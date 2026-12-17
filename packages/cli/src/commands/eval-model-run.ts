@@ -16,10 +16,7 @@ import type { EvalCostReport } from "../providers/cost-tracking.js";
 import type { BudgetStop } from "../providers/budget.js";
 import { startEvaluationModel, type EvaluationInvocation } from "./eval-runtime-context.js";
 import { storeTriggerEvidence } from "./trigger-evidence.js";
-import {
-  detectInfrastructureFailure,
-  infrastructureFailureReason,
-} from "./eval-infrastructure-failure.js";
+import { detectInfrastructureFailure } from "./eval-infrastructure-failure.js";
 import { resolvePhaseBudgetStop } from "./eval-budget-phase.js";
 import { observeFunctionalPhase } from "./eval-observation-phase.js";
 import { evaluateOutcomeJudgments } from "./eval-judgments.js";
@@ -295,14 +292,12 @@ export async function evaluateSingleModel(
       return { status: "budget-stopped" as const };
     }
 
-    const { ranRegression, scoreCard, decision, report, promotionEvidence } =
+    const { ranRegression, scoreCard, decision, report, promotionEvidence, blocked } =
       evaluateModelGovernance({
         opts,
         regressionBaselineSnapshot: context.regressionBaselineSnapshot,
         incompleteEvaluation: Boolean(evaluationFailure),
-        ...(evaluationFailure
-          ? { evaluationErrorReason: infrastructureFailureReason(evaluationFailure) }
-          : {}),
+        evaluationFailure,
         allJudgments,
         scoringCriteria,
         spec,
@@ -352,7 +347,7 @@ export async function evaluateSingleModel(
       runHadFailure = true;
     }
     if (infraFailure) infrastructureFailureSeen = true;
-    else if (report.decision === "block") blockDecisionSeen = true;
+    blockDecisionSeen = blocked;
     recordEvaluatedModelCompletion({
       gateId: `j-rig:local:${sanitizeSegment(skillName, "skill")}.${sanitizeSegment(model, "model")}`,
       infraFailure,

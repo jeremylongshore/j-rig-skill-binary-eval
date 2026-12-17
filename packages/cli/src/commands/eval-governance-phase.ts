@@ -16,16 +16,21 @@ import {
 import type { TEXT_ONLY_PROFILE } from "../execution/text-only-profile.js";
 import type { SkillEvalSpec } from "../lib/loaders.js";
 import { buildGraderSnapshot } from "./eval-grader-snapshot.js";
+import {
+  infrastructureFailureReason,
+  type EvalInfrastructureFailure,
+} from "./eval-infrastructure-failure.js";
 
 type GovernanceInput = Parameters<typeof buildGraderSnapshot>[0] & {
   opts: { json?: boolean };
   incompleteEvaluation?: boolean;
   /**
-   * The signed `error` row's reason when the evaluation is incomplete. It makes
-   * the legacy LaunchReport fail closed (`block`, reasoning names the failure)
-   * so a consumer reading `report.decision` cannot ship a non-evaluation.
+   * The infrastructure failure that made the evaluation incomplete, if any. Its
+   * signed reason makes the legacy LaunchReport fail closed (`block`, reasoning
+   * names the failure) so a consumer reading `report.decision` cannot ship a
+   * non-evaluation.
    */
-  evaluationErrorReason?: string;
+  evaluationFailure?: EvalInfrastructureFailure | null;
   regressionBaselineSnapshot?: ReturnType<typeof loadRegressionBaselineSnapshot>;
   spec: SkillEvalSpec;
   allJudgments: JudgmentResult[];
@@ -114,8 +119,8 @@ export function evaluateModelGovernance(input: GovernanceInput) {
     // rests on). One timestamp per model run.
     {
       now: new Date(modelStart).toISOString(),
-      ...(input.evaluationErrorReason !== undefined
-        ? { evaluationError: input.evaluationErrorReason }
+      ...(input.evaluationFailure
+        ? { evaluationError: infrastructureFailureReason(input.evaluationFailure) }
         : {}),
     },
   );
@@ -164,7 +169,10 @@ export function evaluateModelGovernance(input: GovernanceInput) {
     isObsolete,
     rolloutDecision: report.decision,
   });
-  return { regressions, ranRegression, scoreCard, decision, report, promotionEvidence };
+  // A completed evaluation that decided `block` (exit 4). An incomplete one is
+  // also `block` in the report, but it exits 2 as an infrastructure failure.
+  const blocked = decision === "block" && !input.evaluationFailure;
+  return { regressions, ranRegression, scoreCard, decision, report, promotionEvidence, blocked };
 }
 
 /**
