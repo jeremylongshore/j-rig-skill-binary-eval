@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +22,7 @@ beforeEach(() => {
     "LLM_API_KEY",
     "LLM_BASE_URL",
     "LLM_MODEL",
+    "ANTHROPIC_BASE_URL",
   ])
     vi.stubEnv(name, undefined);
   vi.stubEnv("J_RIG_ALLOW_STUB", "1");
@@ -198,4 +199,39 @@ it("judge-model alone falls back to the available Anthropic backend and preserve
   });
   expect(bodies).toHaveLength(1);
   expect(bodies[0]!.model).toBe(resolveAnthropicModel("haiku"));
+});
+
+describe("Anthropic endpoint identity (bd g0ziy.8.4)", () => {
+  it.each([
+    [undefined, "https://api.anthropic.com/v1/messages"],
+    ["http://proxy.test/anthropic/", "http://proxy.test/anthropic/v1/messages"],
+  ])("ANTHROPIC_BASE_URL=%s is both the recorded and the called endpoint", async (base, url) => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-fixture-0123456789");
+    vi.stubEnv("ANTHROPIC_BASE_URL", base);
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        content: [{ type: "text", text: '{"verdict":"yes","confidence":1,"reasoning":"ok"}' }],
+        stop_reason: "end_turn",
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    for (const extras of [{ judgeProvider: "anthropic" }, { judgeModel: "haiku" }]) {
+      fetchMock.mockClear();
+      const selected = selectJudgeOverride("sonnet", extras);
+      expect(selected).toMatchObject({ name: "anthropic", endpoint: url });
+      await selected!.judge.judge("criterion", "prompt", "output");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toBe(url);
+    }
+  });
+
+  it("refuses a malformed ANTHROPIC_BASE_URL before any request", () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-fixture-0123456789");
+    vi.stubEnv("ANTHROPIC_BASE_URL", "not a url");
+    expect(() => selectJudgeOverride("sonnet", { judgeProvider: "anthropic" })).toThrow(
+      "ANTHROPIC_BASE_URL must be an absolute http(s) URL",
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });

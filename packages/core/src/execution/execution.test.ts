@@ -119,6 +119,31 @@ describe("runFunctionalTests", () => {
     });
   });
 
+  it("keeps the output-token limit a provider reported on the case (bd g0ziy.8.4)", async () => {
+    const base = mockProvider({ "Do the task": { text: "partial resu" } });
+    const provider: ExecutionProvider = {
+      async execute(prompt, context, options) {
+        return {
+          ...(await base.execute(prompt, context, options)),
+          output_token_limit: { max_output_tokens: 8192, provider_stop_reason: "max_tokens" },
+        };
+      },
+    };
+    const outcomes = await runFunctionalTests([testCases[0]], skill, provider);
+    expect(outcomes[0].status).toBe("completed");
+    expect(outcomes[0].output.output_token_limit).toEqual({
+      max_output_tokens: 8192,
+      provider_stop_reason: "max_tokens",
+    });
+
+    const complete = await runFunctionalTests(
+      [testCases[0]],
+      skill,
+      mockProvider({ "Do the task": { text: "result" } }),
+    );
+    expect(complete[0].output).not.toHaveProperty("output_token_limit");
+  });
+
   it("captures execution metadata", async () => {
     const provider = mockProvider({
       "Do the task": { text: "result" },

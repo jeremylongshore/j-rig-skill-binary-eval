@@ -291,6 +291,23 @@ endpoint) or forced with `--provider`:
 | NVIDIA NIM    | `nvidia`             | `NVIDIA_API_KEY`     | `openai/gpt-oss-20b`          |
 | Anthropic     | `anthropic`          | `ANTHROPIC_API_KEY`  | Claude models                 |
 
+**Anthropic** reads `ANTHROPIC_BASE_URL` the way the official SDKs do: an API
+origin (or gateway prefix) to which `/v1/messages` is appended. Unset, it is
+`https://api.anthropic.com`. Point it at a proxy to reconcile usage independently;
+the configured endpoint is the one called, paced and recorded. A value that is not
+an `http(s)` URL is refused.
+
+**Execution output budget.** Functional execution on every native provider,
+Anthropic and OpenAI-compatible alike, asks for up to 8192 output tokens, or
+`JRIG_MAX_OUTPUT_TOKENS` when that is a positive integer. Trigger and judge
+verdict calls keep their own small budgets. An Anthropic execution that stops on
+`max_tokens` with no text is an `output_token_limit` provider failure (signed
+`error` row, exit 2), as on the OpenAI-compatible path. One that stopped on
+`max_tokens` after emitting text is still judged, but it is never reported as
+complete: the result lists it under `output_token_limits` and an
+`output_token_limit:` warning names every affected case in the printed warnings
+and the bundle's `gate_reasons`.
+
 **DeepSeek** is reached by setting `DEEPSEEK_API_KEY` in the environment and
 selecting it explicitly:
 

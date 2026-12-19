@@ -57,6 +57,7 @@ export async function runFunctionalTests(
           tool_calls: result.tool_calls,
           error: result.error,
           ...(result.trajectory ? { trajectory: result.trajectory } : {}),
+          ...(result.output_token_limit ? { output_token_limit: result.output_token_limit } : {}),
         },
         meta: result.meta,
         status: result.meta.timed_out ? "timed_out" : "completed",

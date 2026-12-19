@@ -55,6 +55,7 @@ import {
 import {
   RealAnthropicProvider,
   resolveAnthropicModel,
+  resolveAnthropicMessagesUrl,
   AnthropicTriggerProvider,
   AnthropicExecutionProvider,
   AnthropicJudgeProvider,
@@ -319,9 +320,11 @@ export function selectJudgeOverride(
     if (!apiKey || apiKey.length < 8) {
       throw new Error("--judge-provider anthropic requires ANTHROPIC_API_KEY");
     }
+    const endpoint = resolveAnthropicMessagesUrl();
     const provider = wrap(
       new RealAnthropicProvider({
         apiKey,
+        baseUrl: endpoint,
         transport: costTransport(extras, "anthropic", "anthropic"),
       }),
     );
@@ -330,7 +333,7 @@ export function selectJudgeOverride(
       judge: new AnthropicJudgeProvider(modelId, provider),
       name: "anthropic",
       modelId,
-      endpoint: "https://api.anthropic.com/v1/messages",
+      endpoint,
     };
   }
 
@@ -359,9 +362,11 @@ export function selectJudgeOverride(
   if (!judgeProvider) {
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (apiKey && apiKey.length >= 8) {
+      const endpoint = resolveAnthropicMessagesUrl();
       const provider = wrap(
         new RealAnthropicProvider({
           apiKey,
+          baseUrl: endpoint,
           transport: costTransport(extras, "anthropic", "anthropic"),
         }),
       );
@@ -370,7 +375,7 @@ export function selectJudgeOverride(
         judge: new AnthropicJudgeProvider(modelId, provider),
         name: "anthropic",
         modelId,
-        endpoint: "https://api.anthropic.com/v1/messages",
+        endpoint,
       };
     }
     if (extras?.costSession) throw new Error("Governed cost mode requires a real native judge");
@@ -499,9 +504,11 @@ function selectProviders(
     // 2. Real Anthropic path.
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (apiKey && apiKey.length >= 8) {
+      const endpoint = resolveAnthropicMessagesUrl();
       const provider = wrap(
         new RealAnthropicProvider({
           apiKey,
+          baseUrl: endpoint,
           transport: costTransport(extras, "anthropic", "anthropic"),
         }),
       );
@@ -513,7 +520,7 @@ function selectProviders(
         providerName: "anthropic",
         judgeProviderName: "anthropic",
         judgeModelId: resolveAnthropicModel(model),
-        judgeEndpoint: "https://api.anthropic.com/v1/messages",
+        judgeEndpoint: endpoint,
       };
     }
 

@@ -51,6 +51,23 @@ export interface ExecutionOutput {
    * closed on it.
    */
   trajectory?: Trajectory;
+  /**
+   * Present when the provider stopped generating because the execution reached
+   * its output-token limit (e.g. Anthropic `stop_reason: "max_tokens"`) after
+   * emitting some text. The text is truncated: it may still be judged, but the
+   * evaluation must surface the truncation rather than grade it as complete.
+   * Empty truncated output never reaches here; it is an `output_token_limit`
+   * provider failure.
+   */
+  output_token_limit?: OutputTokenLimit;
+}
+
+/** The output-token limit a functional execution reached before finishing. */
+export interface OutputTokenLimit {
+  /** The `max_tokens` budget the execution request carried. */
+  max_output_tokens: number;
+  /** The provider's raw stop signal, e.g. `max_tokens` or `length`. */
+  provider_stop_reason: string;
 }
 
 /**
