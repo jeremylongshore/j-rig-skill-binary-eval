@@ -1,4 +1,8 @@
-import { readProfiledStatement } from "./eval-profile-baseline.js";
+import {
+  isStatementBundle,
+  readEmittedBundleCriteria,
+  readProfiledStatement,
+} from "./eval-profile-baseline.js";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
@@ -6,6 +10,9 @@ import {
   buildLaunchReport,
   detectRegressions,
   buildSkillPromotionEvidence,
+  assessTriggerGate,
+  type TriggerMeasurementStatus,
+  type TriggerMetrics,
   hashCanonicalJson,
   type JudgmentResult,
   type Regression,
@@ -45,6 +52,8 @@ type GovernanceInput = Parameters<typeof buildGraderSnapshot>[0] & {
   specContentHash: string;
   jrigVersion: string;
   ranBaseline: boolean;
+  /** The recorded trigger measurement; drives the trigger gate. */
+  triggerEvidence?: { status: TriggerMeasurementStatus; metrics: TriggerMetrics | null };
 };
 
 /** Compute regression/governance evidence only after all execution admission boundaries. */
@@ -108,6 +117,14 @@ export function evaluateModelGovernance(input: GovernanceInput) {
     // unstable to reproduce is too unstable to BLOCK (or sign) on.
     min_blocker_agreement: spec.min_blocker_agreement,
   });
+  // Layer 2 — Trigger quality: a declared `trigger_thresholds` miss blocks;
+  // without thresholds the metrics stay advisory and the report says so.
+  const triggerGate = assessTriggerGate(
+    spec.trigger_thresholds,
+    input.triggerEvidence?.status ?? "skipped",
+    input.triggerEvidence?.metrics ?? null,
+  );
+  if (!opts.json) console.log(`  Trigger gate: ${describeTriggerGate(triggerGate)}`);
   const report = buildLaunchReport(
     skillName,
     scoreCard,
@@ -119,6 +136,7 @@ export function evaluateModelGovernance(input: GovernanceInput) {
     // rests on). One timestamp per model run.
     {
       now: new Date(modelStart).toISOString(),
+      triggerGate,
       ...(input.evaluationFailure
         ? { evaluationError: infrastructureFailureReason(input.evaluationFailure) }
         : {}),
@@ -172,7 +190,24 @@ export function evaluateModelGovernance(input: GovernanceInput) {
   // A completed evaluation that decided `block` (exit 4). An incomplete one is
   // also `block` in the report, but it exits 2 as an infrastructure failure.
   const blocked = decision === "block" && !input.evaluationFailure;
-  return { regressions, ranRegression, scoreCard, decision, report, promotionEvidence, blocked };
+  return {
+    regressions,
+    ranRegression,
+    scoreCard,
+    decision,
+    report,
+    promotionEvidence,
+    blocked,
+    triggerGate,
+  };
+}
+
+/** One console line naming the trigger layer's effect on the decision. */
+export function describeTriggerGate(gate: ReturnType<typeof assessTriggerGate>): string {
+  if (gate.status === "advisory")
+    return "advisory (no trigger_thresholds declared; trigger metrics do not change the decision)";
+  if (gate.status === "not_measured") return `not measured: ${gate.warnings.join("; ")}`;
+  return gate.status === "fail" ? `FAIL (BLOCKS): ${gate.blockers.join("; ")}` : "pass";
 }
 
 /**
@@ -191,7 +226,8 @@ export function sanitizeSegment(raw: string, fallback: string): string {
 
 /**
  * Load a prior run's judgments for the Layer-4 regression comparison
- * (--regression-baseline). Accepts a JSON array of { criterion_id, verdict };
+ * (--regression-baseline). Accepts a JSON array of { criterion_id, verdict },
+ * or the Evidence Bundle `j-rig eval --emit-bundle` writes for one model;
  * only those two fields drive detectRegressions, so the loaded rows are minimal
  * JudgmentResults. Fails LOUD on a malformed file rather than silently skipping
  * the regression layer — a silent skip would hide a real regression.
@@ -222,6 +258,8 @@ export function loadRegressionBaselineSnapshot(
   }
   const prior = profile ? readProfiledStatement(raw) : undefined;
   if (prior) raw = prior.criteria;
+  // The bundle `--emit-bundle` writes is accepted as well as the legacy array.
+  else if (isStatementBundle(raw)) raw = readEmittedBundleCriteria(raw);
   if (!Array.isArray(raw)) {
     throw new Error(
       `--regression-baseline: "${path}" must be a JSON array of { criterion_id, verdict }`,

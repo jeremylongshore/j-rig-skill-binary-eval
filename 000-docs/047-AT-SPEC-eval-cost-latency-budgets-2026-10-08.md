@@ -48,6 +48,25 @@ model. A dollar cap that cannot price the spend cannot honor itself. Limits are
 checked in a fixed order (USD, tokens, calls, wall time), so while a model is
 unpriced a set `max_usd` latches first: pair `max_usd` only with priced models.
 
+**A provider failure is never masked by the budget it makes unenforceable.**
+A failed call (HTTP 402, a 5xx, a timeout, an oversize response) has unknown
+usage, so a set `max_usd` or `max_tokens` cannot be checked afterwards and the
+next call is refused. The guard records the first provider failure; the
+unenforceable stop names it (`usage is unknown after a provider failure
+(<provider> <category>, <phase> phase)`) and carries it as `stop.cause`. A stop
+with a cause is not a budget stop: the model takes the `037` path (signed
+`error` row whose `gate_reasons[0]` and `error_detail` name the original
+failure, exit 2), and later models are not started. Only a model with no rate on
+file is called unpriced; a priced model with a failed call is not.
+
+**`max_wall_ms` aborts an in-flight call.** Each guarded call runs under an
+`AbortSignal` that fires when the wall-clock limit is reached (combined with the
+caller's own signal). A hung call is aborted at the limit instead of running
+until the HTTP client's own timeout, and the stop is `max_wall_ms` with the
+reason `the in-flight call was aborted`, even when the aborted call also left
+`max_usd` unenforceable. The claude-code execution provider keeps its own
+per-case timeout and is only checked before each case.
+
 ### Clean stop
 
 The eval command checks the latch after the trigger phase, before each judged
@@ -123,6 +142,11 @@ figure, so a subscription run is capped at list price too.
   later model skipped), spec budget tightened by flag, unpriced `--max-usd`,
   a run within budget, a malformed flag.
 - `packages/core/src/schemas/skill-eval-spec.test.ts`: the `budget` field.
+- `packages/cli/src/commands/eval-fault-causes.e2e.test.ts`: the built CLI
+  against a local fault fixture: 402, 5xx, oversize response under `--max-usd`
+  each report their own cause (exit 2); a hung call is aborted at
+  `--max-wall-ms` (exit 3). `budget.test.ts` covers the wall-clock abort with
+  fake timers and the recorded failure cause.
 
 ## Usage completeness repair (214c.18)
 

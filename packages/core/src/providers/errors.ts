@@ -28,6 +28,8 @@ export type ProviderErrorCategory =
   | "content_policy_refusal" // upstream provider blocked the request pre-completion
   | "network_timeout" // socket / connection / read timeout
   | "network_failure" // fetch rejected without a response; delivery is uncertain
+  | "server_error" // provider answered with a 5xx that is not a timeout/overload status
+  | "response_too_large" // response body exceeded the client's byte cap; nothing was parsed
   | "output_token_limit" // completion hit its length ceiling before emitting usable output
   | "schema_violation" // provider returned response that did not match request schema
   | "unknown"; // last-resort; the adapter SHOULD avoid this
@@ -77,12 +79,14 @@ function defaultRetryableFor(c: ProviderErrorCategory): boolean {
   switch (c) {
     case "rate_limit":
     case "network_timeout":
+    case "server_error":
       return true;
     case "authentication":
     case "model_not_found":
     case "content_policy_refusal":
     case "output_token_limit":
     case "network_failure":
+    case "response_too_large":
     case "schema_violation":
     case "unknown":
       return false;

@@ -9,6 +9,8 @@ export type {
   HeadroomStatus,
   HeadroomTrialUnit,
 } from "./headroom.js";
+export { assessTriggerGate } from "./trigger-gate.js";
+export type { TriggerGate, TriggerMeasurementStatus, TriggerThresholds } from "./trigger-gate.js";
 export { loadSpecAuthority, classifyField, isValidEffort } from "./spec-sources.js";
 export type {
   RolloutDecision,

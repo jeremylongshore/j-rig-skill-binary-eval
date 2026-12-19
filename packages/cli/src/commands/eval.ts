@@ -175,6 +175,9 @@ export function registerEvalCommand(program: Command): void {
           }
           if (result.infrastructureFailureSeen) infrastructureFailureSeen = true;
           if (result.blockDecisionSeen) blockDecisionSeen = true;
+          // A provider failure made the budget unenforceable: every later
+          // model's calls would be refused, so they are not started.
+          if (runBudget.stop) break;
         }
 
         finalizeEvaluation({

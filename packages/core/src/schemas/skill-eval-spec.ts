@@ -72,6 +72,17 @@ export const EvalBudgetSchema = z
 
 export type EvalBudget = z.infer<typeof EvalBudgetSchema>;
 
+/** Optional trigger-layer release thresholds; no schema default (advisory when omitted). */
+export const TriggerThresholdsSchema = z
+  .object({
+    min_recall: z.number().min(0).max(1).optional().describe("Minimum trigger recall (0-1)"),
+    min_precision: z.number().min(0).max(1).optional().describe("Minimum trigger precision (0-1)"),
+  })
+  .strict()
+  .refine((t) => t.min_recall !== undefined || t.min_precision !== undefined, {
+    message: "trigger_thresholds needs min_recall, min_precision, or both",
+  });
+
 export const SkillEvalSpecSchema = z
   .object({
     spec_version: z.literal("1.0").describe("Schema version for forward compatibility"),
@@ -166,6 +177,11 @@ export const SkillEvalSpecSchema = z
           "Omitted = the runtime default (0.95). Reported beside the rollout decision, " +
           "never inside it.",
       ),
+    trigger_thresholds: TriggerThresholdsSchema.optional().describe(
+      "Release requirements for the trigger layer. When set, a completed trigger " +
+        "measurement below min_recall or min_precision BLOCKS release. Omitted = trigger " +
+        "metrics are advisory and never change the rollout decision.",
+    ),
     budget: EvalBudgetSchema.optional().describe(
       "Spend and latency cap for one `j-rig eval` invocation (all models, all phases). " +
         "The run stops cleanly when a limit is reached and records which one; an " +

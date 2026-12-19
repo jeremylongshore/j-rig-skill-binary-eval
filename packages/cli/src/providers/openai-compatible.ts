@@ -67,6 +67,7 @@ import type {
 import { createFetchTransport, type Transport, type TransportResponse } from "./transport.js";
 import { extractVerdict } from "./verdict.js";
 import { emptyOutputTokenLimitError, resolveExecutionMaxTokens } from "./output-limits.js";
+import { providerErrorForStatus, providerErrorForThrow } from "./http-errors.js";
 
 const ADAPTER_VERSION = "1.0.0";
 
@@ -351,61 +352,13 @@ function toWireMessages(messages: ChatMessage[]): Array<Record<string, unknown>>
   });
 }
 
-/** Translate a non-2xx response into a categorized ProviderError. */
+/** Translate a non-2xx response into a categorized ProviderError (shared mapping). */
 function errorForStatus(name: string, status: number, body: unknown): ProviderError {
-  const message =
-    (((body as Record<string, unknown> | null)?.error as Record<string, unknown> | undefined)
-      ?.message as string | undefined) ?? `${name} API returned HTTP ${status}`;
-  if (status === 401 || status === 403) {
-    return new ProviderError({ category: "authentication", providerName: name, message });
-  }
-  if (status === 404) {
-    return new ProviderError({ category: "model_not_found", providerName: name, message });
-  }
-  // Some OpenAI-compatible vendors report depleted credits as HTTP 402 while
-  // others return the same condition under a non-standard 4xx status. Treat
-  // both forms as quota exhaustion, not an opaque unknown error, and mark the
-  // failure non-retryable until the account is funded. Authentication and
-  // model-not-found statuses take precedence over message text.
-  if (
-    status === 402 ||
-    /insufficient\s+(?:account\s+)?balance|insufficient\s+funds|quota\s+exhausted|billing|payment required/i.test(
-      message,
-    )
-  ) {
-    return new ProviderError({
-      category: "rate_limit",
-      providerName: name,
-      message,
-      retryable: false,
-    });
-  }
-  if (status === 429) {
-    return new ProviderError({ category: "rate_limit", providerName: name, message });
-  }
-  if (status === 408 || status === 504 || status === 529 || status === 503) {
-    return new ProviderError({ category: "network_timeout", providerName: name, message });
-  }
-  return new ProviderError({ category: "unknown", providerName: name, message });
+  return providerErrorForStatus(name, status, body, [408, 503, 504, 529]);
 }
 
 function errorForThrow(name: string, err: unknown): ProviderError {
-  if (err instanceof ProviderError) return err;
-  if (err instanceof Error && (err.name === "AbortError" || /abort|timeout/i.test(err.message))) {
-    return new ProviderError({
-      category: "network_timeout",
-      providerName: name,
-      message: err.message,
-      originalError: err,
-    });
-  }
-  return new ProviderError({
-    category:
-      err instanceof TypeError && err.message === "fetch failed" ? "network_failure" : "unknown",
-    providerName: name,
-    message: err instanceof Error ? err.message : String(err),
-    originalError: err,
-  });
+  return providerErrorForThrow(name, err);
 }
 
 export interface RealOpenAICompatProviderOptions {

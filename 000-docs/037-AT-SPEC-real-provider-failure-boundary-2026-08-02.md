@@ -120,6 +120,17 @@ retryable. This keeps the provider taxonomy stable while preserving the
 operational distinction in `retryable`. An untyped timeout is reported as a
 retryable `network_timeout`; any other untyped failure is `unknown`.
 
+The native adapters (OpenAI-compatible, Anthropic, LiteLLM) share one
+status mapping (`packages/cli/src/providers/http-errors.ts`) and every message
+starts with the HTTP status and its meaning, so the cause survives into the
+signed row even when the vendor's message does not name it (for example
+`HTTP 402 payment required / insufficient balance: …`). A 5xx that is not the
+vendor's timeout/overload status is a retryable `server_error`. A response body
+larger than the transport's byte cap (8 MiB, `JRIG_MAX_RESPONSE_BYTES`
+overrides) is refused unparsed as a non-retryable `response_too_large`. When a
+run budget is active, see `047` for how a failure that makes `max_usd`
+unenforceable is still reported under its own cause.
+
 ## Decision record: why one rule, and why it signs
 
 Two earlier designs covered parts of this and disagreed with each other.

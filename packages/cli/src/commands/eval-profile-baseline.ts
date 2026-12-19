@@ -76,3 +76,67 @@ export function assertProfiledCoverage(
       "--regression-baseline does not cover the declared test-case and criterion pairs",
     );
 }
+
+/** True when the parsed file is an Evidence Bundle (in-toto Statement rows), not legacy rows. */
+export function isStatementBundle(raw: unknown): raw is unknown[] {
+  return (
+    Array.isArray(raw) &&
+    raw.length > 0 &&
+    raw.every((row) => typeof row === "object" && row !== null && "predicateType" in row)
+  );
+}
+
+const VERDICT_RANK = { no: 0, unsure: 1, yes: 2 } as const;
+type BaselineVerdict = keyof typeof VERDICT_RANK;
+
+/**
+ * Read the bundle `j-rig eval --emit-bundle` writes (non-profiled) as a
+ * criterion-level regression baseline. Exactly one valid, completed,
+ * ground-truth rollout row with promotion metadata is accepted; anything else
+ * fails closed. A criterion judged on several test cases folds to its weakest
+ * verdict (any `no` → no, else any `unsure` → unsure, else yes), so a prior
+ * `yes` always means the criterion passed on every case it was judged on.
+ */
+export function readEmittedBundleCriteria(
+  raw: unknown[],
+): Array<{ criterion_id: string; verdict: BaselineVerdict }> {
+  const rows = raw.map((row, index) => {
+    const read = readStatementRow(row);
+    if (!read.statement)
+      throw new Error(
+        `--regression-baseline bundle row ${index} is ${read.status.replace("_", " ")}: ${describeStatementRead(read)}`,
+      );
+    return read.statement;
+  });
+  const rollout = rows.filter((s) => s.predicate.gate_name === "rollout");
+  if (rollout.length !== 1)
+    throw new Error(
+      `--regression-baseline bundle must hold exactly one rollout row (found ${rollout.length}); ` +
+        "emit the baseline for a single model",
+    );
+  const { predicate } = rollout[0]!;
+  const meta = predicate.metadata;
+  const criteria = meta?.criteria;
+  if (
+    predicate.gate_decision === "error" ||
+    meta?.schema !== "j-rig/skill-promotion/v1" ||
+    meta.ground_truth !== true ||
+    !Array.isArray(criteria) ||
+    criteria.length === 0 ||
+    criteria.length !== meta.total_criteria
+  )
+    throw new Error(
+      "--regression-baseline bundle row must be a completed ground-truth evaluation with its criteria",
+    );
+  const folded = new Map<string, BaselineVerdict>();
+  criteria.forEach((row: unknown, i: number) => {
+    const r = row as { criterion_id?: unknown; verdict?: unknown };
+    if (typeof r?.criterion_id !== "string" || !(String(r.verdict) in VERDICT_RANK))
+      throw new Error(`--regression-baseline bundle criterion ${i} is malformed`);
+    const verdict = r.verdict as BaselineVerdict;
+    const prior = folded.get(r.criterion_id);
+    if (prior === undefined || VERDICT_RANK[verdict] < VERDICT_RANK[prior])
+      folded.set(r.criterion_id, verdict);
+  });
+  return [...folded].map(([criterion_id, verdict]) => ({ criterion_id, verdict }));
+}

@@ -11,6 +11,7 @@ export {
 
 export {
   EvalBudgetSchema,
+  TriggerThresholdsSchema,
   SkillEvalSpecSchema,
   ModelTarget,
   SiblingSkillSchema,

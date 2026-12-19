@@ -33,6 +33,24 @@ The eval spec is written in YAML and defines criteria, test cases, model targets
 | `siblings` | array | —            | Sibling skills for pack-sensitive evaluation             |
 | `tags`     | array | —            | Categorization tags                                      |
 
+`trigger_thresholds` (optional, no default) makes the trigger layer gate release:
+
+```yaml
+trigger_thresholds:
+  min_recall: 0.8      # 0-1; set one or both
+  min_precision: 0.9
+```
+
+When it is set and the trigger measurement completed, a recall below
+`min_recall` or a precision below `min_precision` makes the rollout decision
+`block` and names the miss in the blockers and the bundle's `gate_reasons`
+(exit 4). When it is omitted, trigger metrics are **advisory**: they are
+reported but never change the decision, and whenever recall or precision is
+below 1 the report carries a warning that says so. Declared thresholds are not
+enforced when the trigger layer is skipped (`--no-trigger`) or has no cases with
+a `trigger_expectation`; a warning says so. With no `should_trigger` case,
+recall is 1 by convention, so pair `min_recall` with positive cases.
+
 ### Criterion Schema
 
 Every criterion is binary — it resolves to yes or no. No gradients.
