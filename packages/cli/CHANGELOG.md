@@ -37,6 +37,19 @@
   interval treats rows as independent. `trials`, `status` and
   `confidence_interval_95` keep their names and values, so existing consumers
   are unaffected. Unified-report cells count real runs (`independent_runs`).
+- **Anthropic execution is no longer capped at 1024 output tokens.** Functional
+  execution on the Anthropic path now uses the same budget as the
+  OpenAI-compatible path: 8192 tokens, or `JRIG_MAX_OUTPUT_TOKENS`, from one
+  shared helper. Trigger and judge budgets are unchanged. An Anthropic execution
+  that stops on `max_tokens` with empty output is now an `output_token_limit`
+  provider failure (signed `error` row, exit 2) instead of being graded. One that
+  stops on `max_tokens` after emitting text is recorded on the case, listed in
+  the result's `output_token_limits` and reported as an `output_token_limit:`
+  warning in the printed warnings and the bundle's `gate_reasons`.
+- `ANTHROPIC_BASE_URL` configures the Anthropic API origin (default
+  `https://api.anthropic.com`; `/v1/messages` is appended), so a proxy can
+  reconcile usage independently. Request pacing and recorded judge endpoint
+  identity use the configured endpoint. An invalid value is refused.
 
 - **An errored evaluation no longer reports `ship`.** When a provider failure
   makes an evaluation incomplete (signed `error` row, exit 2), the `--json`

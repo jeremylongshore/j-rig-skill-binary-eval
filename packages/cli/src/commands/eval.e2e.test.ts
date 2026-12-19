@@ -309,6 +309,126 @@ describe(
       },
     );
 
+    /**
+     * Run the built CLI on the real Anthropic path with `fetch` replaced by a
+     * local fixture (no network, no key spend). Judge calls answer "yes";
+     * execution calls stop on `max_tokens` with `executionText`. Every request
+     * URL and execution `max_tokens` is logged for assertions (bd g0ziy.8.4).
+     */
+    function anthropicTruncatedRun(executionText: string) {
+      const work = mkdtempSync(join(tmpdir(), "jrig-anthropic-limit-"));
+      const bundlePath = join(work, "bundle.json");
+      const mockPath = join(work, "fetch.mjs");
+      const logPath = join(work, "requests.jsonl");
+      writeFileSync(
+        mockPath,
+        `import { appendFileSync } from "node:fs";
+globalThis.fetch = async (url, init) => {
+  const body = JSON.parse(init.body);
+  const judge = String(body.system ?? "").includes("strict binary evaluator");
+  appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ url: String(url), judge, max_tokens: body.max_tokens }) + "\\n");
+  if (judge) {
+    return Response.json({ content: [{ type: "text", text: '{"verdict":"yes","confidence":1,"reasoning":"ok"}' }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
+  }
+  const text = ${JSON.stringify(executionText)};
+  return Response.json({ content: text ? [{ type: "text", text }] : [], stop_reason: "max_tokens", usage: { input_tokens: 1, output_tokens: 8192 } });
+};`,
+      );
+      const env: Record<string, string | undefined> = {
+        ...process.env,
+        ANTHROPIC_API_KEY: "sk-ant-fixture-0123456789",
+        ANTHROPIC_BASE_URL: "http://proxy.test/gateway",
+      };
+      delete env.JRIG_MAX_OUTPUT_TOKENS;
+      const r = spawnSync(
+        "node",
+        [
+          "--import",
+          mockPath,
+          CLI_PATH,
+          "eval",
+          SKILL_DIR,
+          "--spec",
+          SPEC_PATH,
+          "--provider",
+          "anthropic",
+          "--models",
+          "haiku",
+          "--no-trigger",
+          "--db",
+          join(work, "eval.db"),
+          "--emit-bundle",
+          bundlePath,
+          "--json",
+        ],
+        { encoding: "utf8", env },
+      );
+      const requests = readFileSync(logPath, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { url: string; judge: boolean; max_tokens: number });
+      return { r, work, bundlePath, requests };
+    }
+
+    it("flags non-empty Anthropic output truncated at max_tokens in the result and gate_reasons", () => {
+      const { r, work, bundlePath, requests } = anthropicTruncatedRun("partial skill output");
+      try {
+        expect(r.status, r.stderr).not.toBe(2);
+        // Configured base URL is the endpoint actually called.
+        expect(requests.length).toBeGreaterThan(0);
+        for (const req of requests) expect(req.url).toBe("http://proxy.test/gateway/v1/messages");
+        // Execution carries the shared 8192 budget; judge keeps its own.
+        const executions = requests.filter((req) => !req.judge);
+        expect(executions.length).toBeGreaterThan(0);
+        for (const req of executions) expect(req.max_tokens).toBe(8192);
+
+        const bundle = JSON.parse(readFileSync(bundlePath, "utf-8")) as GateRow[];
+        expect(bundle).toHaveLength(1);
+        expect(EvidenceStatementSchema.safeParse(bundle[0]).success).toBe(true);
+        const predicate = bundle[0]!.predicate as GateRow["predicate"] & { gate_reasons: string[] };
+        expect(predicate.gate_decision).not.toBe("error");
+        const warning = predicate.gate_reasons.find((reason) =>
+          reason.startsWith("output_token_limit:"),
+        );
+        expect(warning).toContain(
+          `${executions.length} of ${executions.length} functional execution(s) stopped at the 8192-token output limit`,
+        );
+
+        const result = JSON.parse(r.stdout)["haiku"] as {
+          output_token_limits?: Array<{ test_case_id: string; max_output_tokens: number }>;
+          report: { warnings: string[] };
+        };
+        expect(result.output_token_limits).toHaveLength(executions.length);
+        expect(result.output_token_limits![0]).toMatchObject({
+          pass: "skill",
+          max_output_tokens: 8192,
+          provider_stop_reason: "max_tokens",
+        });
+        expect(result.report.warnings).toContain(warning);
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+    });
+
+    it("signs `error` with output_token_limit when Anthropic output truncated at max_tokens is empty", () => {
+      const { r, work, bundlePath, requests } = anthropicTruncatedRun("");
+      try {
+        expect(r.status, r.stderr).toBe(2);
+        expect(requests.every((req) => !req.judge)).toBe(true);
+        const row = errorRow(bundlePath);
+        expect(row.gate_decision).toBe("error");
+        expect(row.metadata.error_detail).toMatchObject({
+          provider: "anthropic",
+          phase: "execution",
+          category: "output_token_limit",
+          retryable: false,
+        });
+        expect(row.gate_reasons[0]).toContain("[anthropic output_token_limit]");
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+    });
+
     it("never reports `ship` in the legacy report when the evaluation errored (empty output at the token limit)", () => {
       // Fault injection from the field: an OpenAI-compatible provider returns
       // empty content with finish_reason=length for functional execution. The

@@ -41,6 +41,7 @@ export type {
   ExecutionOutput,
   ExecutionMeta,
   ArtifactRecord,
+  OutputTokenLimit,
   ObservedOutcome,
   ExecutionProvider,
 } from "./types.js";

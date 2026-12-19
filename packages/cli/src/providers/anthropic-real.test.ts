@@ -1,9 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { isProviderError } from "@j-rig/core";
 import type { Provider } from "@j-rig/core";
 import {
   RealAnthropicProvider,
   resolveAnthropicModel,
+  resolveAnthropicMessagesUrl,
   AnthropicTriggerProvider,
   AnthropicExecutionProvider,
   AnthropicJudgeProvider,
@@ -693,5 +694,171 @@ describe("Anthropic eval bridges — unparseable model output", () => {
     const body = request.body as Record<string, unknown>;
     expect(body.model).toMatch(/^claude-haiku/);
     expect(body.temperature).toBe(0);
+  });
+});
+
+describe("AnthropicExecutionProvider — output-token limit (bd g0ziy.8.4)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** A Messages-API response that may carry no text at all. */
+  function stopped(text: string, stopReason: string): TransportResponse {
+    return {
+      status: 200,
+      json: {
+        content: text === "" ? [] : [{ type: "text", text }],
+        stop_reason: stopReason,
+        usage: { input_tokens: 10, output_tokens: 1024 },
+      },
+    };
+  }
+
+  it("defaults the execution budget to the shared 8192-token limit, not 1024", async () => {
+    vi.stubEnv("JRIG_MAX_OUTPUT_TOKENS", undefined);
+    const { transport, lastRequest } = fakeTransport(textResponse("done"));
+    const exec = new AnthropicExecutionProvider(
+      "haiku",
+      new RealAnthropicProvider({ apiKey: KEY, transport }),
+    );
+    await exec.execute("p", { skill_body: "b" });
+    expect((lastRequest()!.body as Record<string, unknown>).max_tokens).toBe(8192);
+  });
+
+  it("honors JRIG_MAX_OUTPUT_TOKENS like the OpenAI-compatible path", async () => {
+    vi.stubEnv("JRIG_MAX_OUTPUT_TOKENS", "16384");
+    const { transport, lastRequest } = fakeTransport(textResponse("done"));
+    const exec = new AnthropicExecutionProvider(
+      "haiku",
+      new RealAnthropicProvider({ apiKey: KEY, transport }),
+    );
+    await exec.execute("p", { skill_body: "b" });
+    expect((lastRequest()!.body as Record<string, unknown>).max_tokens).toBe(16384);
+  });
+
+  it("an explicit maxOutputTokens option wins over the environment", async () => {
+    vi.stubEnv("JRIG_MAX_OUTPUT_TOKENS", "16384");
+    const { transport, lastRequest } = fakeTransport(textResponse("done"));
+    const exec = new AnthropicExecutionProvider(
+      "haiku",
+      new RealAnthropicProvider({ apiKey: KEY, transport }),
+      { maxOutputTokens: 4096 },
+    );
+    await exec.execute("p", { skill_body: "b" });
+    expect((lastRequest()!.body as Record<string, unknown>).max_tokens).toBe(4096);
+  });
+
+  it("leaves the trigger and judge verdict budgets unchanged", async () => {
+    vi.stubEnv("JRIG_MAX_OUTPUT_TOKENS", "16384");
+    const { transport, lastRequest } = fakeTransport(textResponse('{"verdict":"yes"}'));
+    const provider = new RealAnthropicProvider({ apiKey: KEY, transport });
+    await new AnthropicTriggerProvider("haiku", provider).selectSkill("p", []);
+    expect((lastRequest()!.body as Record<string, unknown>).max_tokens).toBe(256);
+    await new AnthropicJudgeProvider("haiku", provider).judge("c", "p", "o");
+    expect((lastRequest()!.body as Record<string, unknown>).max_tokens).toBe(2048);
+  });
+
+  it("flags non-empty output that stopped on max_tokens instead of returning it as complete", async () => {
+    vi.stubEnv("JRIG_MAX_OUTPUT_TOKENS", undefined);
+    const { transport } = fakeTransport(stopped("partial answer", "max_tokens"));
+    const exec = new AnthropicExecutionProvider(
+      "haiku",
+      new RealAnthropicProvider({ apiKey: KEY, transport }),
+    );
+    const out = await exec.execute("p", { skill_body: "b" });
+    expect(out.text).toBe("partial answer");
+    expect(out.output_token_limit).toEqual({
+      max_output_tokens: 8192,
+      provider_stop_reason: "max_tokens",
+    });
+  });
+
+  it("does not flag a response that ended normally", async () => {
+    const { transport } = fakeTransport(stopped("whole answer", "end_turn"));
+    const exec = new AnthropicExecutionProvider(
+      "haiku",
+      new RealAnthropicProvider({ apiKey: KEY, transport }),
+    );
+    const out = await exec.execute("p", { skill_body: "b" });
+    expect(out.output_token_limit).toBeUndefined();
+  });
+
+  it.each(["", "  \n "])(
+    "fails closed with output_token_limit when truncated output is empty (%j)",
+    async (text) => {
+      const { transport } = fakeTransport(stopped(text, "max_tokens"));
+      const exec = new AnthropicExecutionProvider(
+        "haiku",
+        new RealAnthropicProvider({ apiKey: KEY, transport }),
+      );
+      const err = await exec.execute("p", { skill_body: "b" }).catch((e: unknown) => e);
+      expect(isProviderError(err)).toBe(true);
+      expect(err).toMatchObject({ category: "output_token_limit", providerName: "anthropic" });
+      expect((err as Error).message).toContain("stop_reason=max_tokens");
+    },
+  );
+
+  it("sends the shared budget on the tool-runtime path too", async () => {
+    vi.stubEnv("JRIG_MAX_OUTPUT_TOKENS", undefined);
+    const { transport, lastRequest } = fakeTransport(textResponse("answer"));
+    const exec = new AnthropicExecutionProvider(
+      "haiku",
+      new RealAnthropicProvider({ apiKey: KEY, transport }),
+    );
+    await exec.execute("p", {
+      skill_body: "b",
+      tool_runtime: {
+        open: async () => ({
+          tools: [{ name: "lookup", description: "Look up", inputSchema: { type: "object" } }],
+          call: async () => "",
+          close: async () => {},
+        }),
+        limits: {
+          maxTurns: 2,
+          maxCalls: 2,
+          maxResultBytes: 1000,
+          maxTotalBytes: 10000,
+          timeoutMs: 5000,
+        },
+      },
+    });
+    expect((lastRequest()!.body as Record<string, unknown>).max_tokens).toBe(8192);
+  });
+});
+
+describe("resolveAnthropicMessagesUrl (bd g0ziy.8.4)", () => {
+  it("defaults to the public Messages API endpoint", () => {
+    expect(resolveAnthropicMessagesUrl({})).toBe("https://api.anthropic.com/v1/messages");
+    expect(resolveAnthropicMessagesUrl({ ANTHROPIC_BASE_URL: "  " })).toBe(
+      "https://api.anthropic.com/v1/messages",
+    );
+  });
+
+  it("appends /v1/messages to a configured origin or gateway prefix", () => {
+    expect(resolveAnthropicMessagesUrl({ ANTHROPIC_BASE_URL: "http://127.0.0.1:4000" })).toBe(
+      "http://127.0.0.1:4000/v1/messages",
+    );
+    expect(
+      resolveAnthropicMessagesUrl({ ANTHROPIC_BASE_URL: " https://gateway.example/anthropic// " }),
+    ).toBe("https://gateway.example/anthropic/v1/messages");
+  });
+
+  it.each(["not a url", "ftp://gateway.example", "file:///tmp/x"])(
+    "refuses %j without echoing it",
+    (value) => {
+      expect(() => resolveAnthropicMessagesUrl({ ANTHROPIC_BASE_URL: value })).toThrow(
+        "ANTHROPIC_BASE_URL must be an absolute http(s) URL",
+      );
+    },
+  );
+
+  it("routes provider requests to the configured endpoint", async () => {
+    const { transport, lastRequest } = fakeTransport(textResponse("ok"));
+    const baseUrl = resolveAnthropicMessagesUrl({ ANTHROPIC_BASE_URL: "http://proxy.test" });
+    await new RealAnthropicProvider({ apiKey: KEY, baseUrl, transport }).complete({
+      model: "haiku",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(lastRequest()!.url).toBe("http://proxy.test/v1/messages");
   });
 });

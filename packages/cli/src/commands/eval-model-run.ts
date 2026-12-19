@@ -26,6 +26,7 @@ import { evaluateModelGovernance, sanitizeSegment } from "./eval-governance-phas
 import { describeEvaluatedModel } from "./eval-model-result.js";
 import { recordEvaluatedModelCompletion } from "./eval-model-completion.js";
 import { reportEvalCost } from "./eval-cost-report.js";
+import { withOutputTokenLimits } from "./eval-output-limit.js";
 
 type ModelEvaluationResult =
   | { status: "budget-stopped" }
@@ -342,7 +343,10 @@ export async function evaluateSingleModel(
       batchLineage,
       triggerEvidence,
     });
-    allResults[model] = result;
+    // Executions cut off at the output-token limit were judged on truncated
+    // text: warn (printed and signed as gate_reasons, recorded below) and list
+    // the cases in the result, so they never pass as complete output.
+    allResults[model] = withOutputTokenLimits(result, report, outcomes, baselineOutcomes);
     if (gateDecisionValue === GateDecision.FAIL || gateDecisionValue === GateDecision.ERROR) {
       runHadFailure = true;
     }

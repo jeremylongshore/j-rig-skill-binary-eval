@@ -57,12 +57,50 @@ import type {
 } from "@j-rig/core";
 import { createFetchTransport, type Transport, type TransportResponse } from "./transport.js";
 import { extractVerdict } from "./verdict.js";
+import { emptyOutputTokenLimitError, resolveExecutionMaxTokens } from "./output-limits.js";
 
 const ADAPTER_NAME = "anthropic";
 const ADAPTER_VERSION = "1.0.0";
-const DEFAULT_BASE_URL = "https://api.anthropic.com/v1/messages";
+/** The default Anthropic API origin; `ANTHROPIC_BASE_URL` replaces it. */
+export const DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com";
+const DEFAULT_BASE_URL = `${DEFAULT_ANTHROPIC_BASE_URL}/v1/messages`;
 const ANTHROPIC_VERSION = "2023-06-01";
+/**
+ * Fallback budget for a raw `complete`/`callTool` request that names no
+ * `maxTokens`. The eval bridges always set their own budget: functional
+ * execution uses the shared `resolveExecutionMaxTokens()`, while the trigger
+ * and judge verdict calls keep their small fixed budgets.
+ */
 const DEFAULT_MAX_TOKENS = 1024;
+
+/**
+ * Resolve the Messages API endpoint from `ANTHROPIC_BASE_URL`, the variable the
+ * official Anthropic SDKs read. Its value is an API origin (optionally with a
+ * path prefix, e.g. a gateway mount), and `/v1/messages` is appended, so a
+ * proxy that reconciles usage independently can sit in front of the API. Unset
+ * or blank keeps `https://api.anthropic.com/v1/messages`. A value that is not an
+ * http(s) URL is refused rather than silently ignored; the error does not echo
+ * the value, which may carry credentials.
+ *
+ * Callers record this same string as the judge endpoint, so request pacing and
+ * `judge_endpoint_sha256` describe the endpoint actually called.
+ */
+export function resolveAnthropicMessagesUrl(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const raw = env.ANTHROPIC_BASE_URL?.trim();
+  if (!raw) return DEFAULT_BASE_URL;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("ANTHROPIC_BASE_URL must be an absolute http(s) URL");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error("ANTHROPIC_BASE_URL must be an absolute http(s) URL");
+  }
+  return `${raw.replace(/\/+$/, "")}/v1/messages`;
+}
 
 /** Short model aliases → concrete Anthropic API model ids (current GA models). */
 const MODEL_ALIASES: Record<string, string> = {
@@ -455,10 +493,16 @@ export class AnthropicTriggerProvider implements TriggerProvider {
 export class AnthropicExecutionProvider implements ExecutionProvider {
   readonly #provider: Provider;
   readonly #model: string;
+  readonly #maxOutputTokens: number;
 
-  constructor(model: string, provider: Provider) {
+  /**
+   * `maxOutputTokens` defaults to the shared execution budget (8192, or
+   * `JRIG_MAX_OUTPUT_TOKENS`), the same limit the OpenAI-compatible path uses.
+   */
+  constructor(model: string, provider: Provider, options?: { maxOutputTokens?: number }) {
     this.#model = model;
     this.#provider = provider;
+    this.#maxOutputTokens = options?.maxOutputTokens ?? resolveExecutionMaxTokens();
   }
 
   async execute(
@@ -477,7 +521,9 @@ export class AnthropicExecutionProvider implements ExecutionProvider {
             { role: "system", content: context.skill_body },
             { role: "user", content: prompt },
           ],
-          maxTokens: 1024,
+          // A tool turn that stops on max_tokens already fails closed in
+          // executeWithTools (incomplete_response).
+          maxTokens: this.#maxOutputTokens,
           ...(options?.temperature !== undefined ? { temperature: options.temperature } : {}),
         },
         {
@@ -520,7 +566,7 @@ export class AnthropicExecutionProvider implements ExecutionProvider {
           { role: "system", content: context.skill_body },
           { role: "user", content: prompt },
         ],
-        maxTokens: 1024,
+        maxTokens: this.#maxOutputTokens,
         // Honor the eval's execution-temperature pin (reproducible outputs);
         // absent, the API default (~1.0) applies.
         ...(options?.temperature !== undefined ? { temperature: options.temperature } : {}),
@@ -533,6 +579,26 @@ export class AnthropicExecutionProvider implements ExecutionProvider {
         duration_ms: completed.getTime() - started.getTime(),
         timed_out: false,
       };
+      // stop_reason "max_tokens" (finishReason "length"): the output is cut off.
+      // Empty truncated output has nothing to grade, so it fails closed exactly
+      // as on the OpenAI-compatible path. Non-empty truncated output is kept but
+      // carries the limit, so the evaluation reports it instead of grading it as
+      // a complete answer.
+      if (result.finishReason === "length") {
+        if (result.text.trim() === "") {
+          throw emptyOutputTokenLimitError(this.#provider.name, model, "stop_reason=max_tokens");
+        }
+        return {
+          text: result.text,
+          artifacts: [],
+          tool_calls: 0,
+          output_token_limit: {
+            max_output_tokens: this.#maxOutputTokens,
+            provider_stop_reason: "max_tokens",
+          },
+          meta,
+        };
+      }
       return { text: result.text, artifacts: [], tool_calls: 0, meta };
     } finally {
       if (timer) clearTimeout(timer);

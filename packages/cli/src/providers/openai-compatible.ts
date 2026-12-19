@@ -66,6 +66,7 @@ import type {
 } from "@j-rig/core";
 import { createFetchTransport, type Transport, type TransportResponse } from "./transport.js";
 import { extractVerdict } from "./verdict.js";
+import { emptyOutputTokenLimitError, resolveExecutionMaxTokens } from "./output-limits.js";
 
 const ADAPTER_VERSION = "1.0.0";
 
@@ -88,10 +89,7 @@ const REASONING_VERDICT_MAX_TOKENS = 2048;
  * endpoint/model with a lower output ceiling (e.g. 4096) doesn't 400 — a
  * portability escape hatch flagged in review (#173).
  */
-const EXECUTION_MAX_TOKENS: number = (() => {
-  const n = Number(process.env.JRIG_MAX_OUTPUT_TOKENS);
-  return Number.isInteger(n) && n > 0 ? n : 8192;
-})();
+const EXECUTION_MAX_TOKENS: number = resolveExecutionMaxTokens();
 
 // ---------------------------------------------------------------------------
 // Provider presets + env-driven config resolution
@@ -840,14 +838,7 @@ export class OpenAICompatExecutionProvider implements ExecutionProvider {
       // reasoning and/or a long answer) before any content was emitted — a
       // truncation, not a real empty skill output.
       if (result.text.trim() === "" && result.finishReason === "length") {
-        throw new ProviderError({
-          category: "output_token_limit",
-          providerName: this.#provider.name,
-          message:
-            `functional execution returned empty output truncated at max_tokens ` +
-            `(finish_reason=length) for model '${model}': the token budget was exhausted ` +
-            `before any content was emitted.`,
-        });
+        throw emptyOutputTokenLimitError(this.#provider.name, model, "finish_reason=length");
       }
       return { text: result.text, artifacts: [], tool_calls: 0, meta };
     } finally {
