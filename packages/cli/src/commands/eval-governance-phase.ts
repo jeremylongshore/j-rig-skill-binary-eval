@@ -275,14 +275,17 @@ export function formatHeadroom(h: HeadroomAssessment): string {
   const pct = (x: number): string => `${Math.round(x * 100)}%`;
   const rate = h.pass_rate === null ? "n/a" : pct(h.pass_rate);
   const ceiling = `${pct(h.ceiling)} (${h.ceiling_source})`;
+  const rows = h.trial_unit === "criterion_case_rows";
+  const unit = rows ? "criterion×case rows" : "criteria";
+  const interval = rows ? "95% interval (rows treated as independent)" : "95% interval";
   switch (h.status) {
     case "saturated":
-      return `Eval saturated: ${h.passed}/${h.trials} criteria passed (${rate}) at or above the ${ceiling} ceiling; it cannot show that a change helped`;
+      return `Eval saturated: ${h.passed}/${h.trials} ${unit} passed (${rate}) at or above the ${ceiling} ceiling; it cannot show that a change helped`;
     case "near_ceiling":
-      return `Eval near ceiling: ${h.passed}/${h.trials} criteria passed (${rate}); the 95% interval reaches the ${ceiling} ceiling`;
+      return `Eval near ceiling: ${h.passed}/${h.trials} ${unit} passed (${rate}); the ${interval} reaches the ${ceiling} ceiling`;
     case "no_data":
       return "Eval headroom unknown: no criteria were scored";
     default:
-      return `Eval has headroom: ${h.passed}/${h.trials} criteria passed (${rate}) below the ${ceiling} ceiling`;
+      return `Eval has headroom: ${h.passed}/${h.trials} ${unit} passed (${rate}) below the ${ceiling} ceiling`;
   }
 }

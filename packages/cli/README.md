@@ -36,6 +36,7 @@ j-rig --version                      # report the installed CLI version
 j-rig --help                         # list all commands
 
 j-rig check <skill-dir>              # deterministic package-integrity checks
+j-rig check <skill-dir> --strict-judge-prompts # also fail on a blocker/sacred judge criterion with no judge_prompt
 j-rig validate <eval-spec.yaml>      # validate an eval spec / contract YAML
 j-rig eval <skill-dir> --spec ...    # binary evaluation (5 of 7 layers by default; regression + baseline are opt-in)
 j-rig eval-batch <skills-root>        # scaffold missing baselines and evaluate a skills root

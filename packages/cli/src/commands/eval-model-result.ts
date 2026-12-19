@@ -85,6 +85,8 @@ export function describeEvaluatedModel(input: ModelResultInput) {
         passed: scoreCard.passed,
         trials: scoreCard.total_criteria,
         ceiling: spec.headroom_ceiling,
+        // One row per criterion per test case, not independent trials.
+        unit: "criterion_case_rows",
       });
   if (headroom) {
     report.headroom = headroom;

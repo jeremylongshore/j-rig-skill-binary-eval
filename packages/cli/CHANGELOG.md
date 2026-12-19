@@ -20,6 +20,23 @@
 
 ### Fixed
 
+- **`j-rig check` now flags a release-deciding judge criterion with no
+  `judge_prompt`.** Without one the judge grades from the description alone; a
+  real run blocked a good skill on every trial that way. `check` reads `--spec`
+  or an `eval-spec.yaml` beside SKILL.md and warns for each `blocker` or
+  `regression_critical` (sacred) judge criterion missing a prompt;
+  `--strict-judge-prompts` makes those errors (exit 1). Deterministic and
+  lower-severity criteria are not flagged. A spec beside SKILL.md that fails to
+  load is a warning pointing at `j-rig validate`; an explicit `--spec` that fails
+  to load is an error.
+- **Eval headroom now says what it counts.** `report.headroom` /
+  `metadata.headroom` from `j-rig eval` counted criterion×case rows as
+  `trials` and built a 95% interval as if they were independent. The
+  assessment now carries additive `trial_unit: "criterion_case_rows"` and a
+  `unit_note`, and the console line says "criterion×case rows" and that the
+  interval treats rows as independent. `trials`, `status` and
+  `confidence_interval_95` keep their names and values, so existing consumers
+  are unaffected. Unified-report cells count real runs (`independent_runs`).
 - **Anthropic execution is no longer capped at 1024 output tokens.** Functional
   execution on the Anthropic path now uses the same budget as the
   OpenAI-compatible path: 8192 tokens, or `JRIG_MAX_OUTPUT_TOKENS`, from one
@@ -33,6 +50,7 @@
   `https://api.anthropic.com`; `/v1/messages` is appended), so a proxy can
   reconcile usage independently. Request pacing and recorded judge endpoint
   identity use the configured endpoint. An invalid value is refused.
+
 - **An errored evaluation no longer reports `ship`.** When a provider failure
   makes an evaluation incomplete (signed `error` row, exit 2), the `--json`
   result's legacy `report.decision` and top-level `decision` used to be
