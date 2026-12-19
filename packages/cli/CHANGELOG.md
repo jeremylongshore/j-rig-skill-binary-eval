@@ -20,6 +20,29 @@
 
 ### Fixed
 
+- **Fault causes are no longer masked by the budget** (bd_000-projects-g0ziy.8.3).
+  Under `--max-usd`/`--max-tokens`, an HTTP 402, a 5xx, a timeout or an oversize
+  response used to surface only as `max_usd … cannot be enforced`. The first
+  provider failure is now recorded; the stop names it as its `cause`, and the
+  model is reported as that failure (signed `error` row, `gate_reasons[0]`
+  `provider_failure/<phase> [<provider> <category>]: … HTTP 402 payment required
+  / insufficient balance: …`, exit 2). A priced model with a failed call is no
+  longer called "no rate on file". The native adapters share one status mapping
+  with the HTTP status at the head of every message; 5xx is the new
+  `server_error` category, and a body over 8 MiB (`JRIG_MAX_RESPONSE_BYTES`) is
+  refused as the new `response_too_large`.
+- **`--max-wall-ms` aborts an in-flight call.** A hung call ran until the HTTP
+  client's own timeout (304 s against a 90 s limit). Each guarded call now runs
+  under an AbortSignal that fires at the limit; the run stops with a
+  `max_wall_ms` reason (exit 3).
+- **Trigger recall can gate release.** A recall of 0 left the decision at
+  `ship` ("thresholds passed"). The optional spec field `trigger_thresholds`
+  (`min_recall`, `min_precision`) now blocks a completed measurement below
+  either threshold; without it trigger metrics are advisory and the report warns
+  when routing was imperfect. Results carry `trigger_gate`.
+- **`--regression-baseline` accepts the bundle `--emit-bundle` writes** (one
+  model's row), as well as the legacy `[{ criterion_id, verdict }]` array.
+  Multi-row, `error`, non-ground-truth and malformed bundles are refused.
 - **`j-rig check` now flags a release-deciding judge criterion with no
   `judge_prompt`.** Without one the judge grades from the description alone; a
   real run blocked a good skill on every trial that way. `check` reads `--spec`

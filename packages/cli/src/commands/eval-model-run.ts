@@ -16,8 +16,7 @@ import type { EvalCostReport } from "../providers/cost-tracking.js";
 import type { BudgetStop } from "../providers/budget.js";
 import { startEvaluationModel, type EvaluationInvocation } from "./eval-runtime-context.js";
 import { storeTriggerEvidence } from "./trigger-evidence.js";
-import { detectInfrastructureFailure } from "./eval-infrastructure-failure.js";
-import { resolvePhaseBudgetStop } from "./eval-budget-phase.js";
+import { resolvePhaseOutcome } from "./eval-budget-phase.js";
 import { observeFunctionalPhase } from "./eval-observation-phase.js";
 import { evaluateOutcomeJudgments } from "./eval-judgments.js";
 import { persistModelJudgments } from "./eval-judgment-persistence.js";
@@ -142,21 +141,21 @@ export async function evaluateSingleModel(
     opts.trigger !== false,
     triggerResults,
   );
-  const triggerFailure = detectInfrastructureFailure({
-    triggers: triggerResults,
-    outcomes: [],
-    judgments: [],
-    executionProvider: providers.providerName,
-    judgeProvider: providers.judgeProviderName,
-  });
   // A refused call keeps the budget-stop path. A provider failure with
-  // unknown usage must still reach the signed infrastructure-error path.
-  const triggerBudgetStop = resolvePhaseBudgetStop({
+  // unknown usage must still reach the signed infrastructure-error path,
+  // named by its own cause rather than by the budget it made unenforceable.
+  const { failure: triggerFailure, stop: triggerBudgetStop } = resolvePhaseOutcome({
     costSession,
     runBudget,
-    failure: triggerFailure,
     model,
     modelStart,
+    detection: {
+      triggers: triggerResults,
+      outcomes: [],
+      judgments: [],
+      executionProvider: providers.providerName,
+      judgeProvider: providers.judgeProviderName,
+    },
   });
   if (triggerBudgetStop) {
     stopForBudget(triggerBudgetStop);
@@ -207,19 +206,18 @@ export async function evaluateSingleModel(
     });
     if (judgmentFailed) runHadFailure = true;
 
-    const skillFailure = detectInfrastructureFailure({
-      triggers: triggerResults,
-      outcomes,
-      judgments: allJudgments,
-      executionProvider: providers.providerName,
-      judgeProvider: providers.judgeProviderName,
-    });
-    const skillBudgetStop = resolvePhaseBudgetStop({
+    const { failure: skillFailure, stop: skillBudgetStop } = resolvePhaseOutcome({
       costSession,
       runBudget,
-      failure: skillFailure,
       model,
       modelStart,
+      detection: {
+        triggers: triggerResults,
+        outcomes,
+        judgments: allJudgments,
+        executionProvider: providers.providerName,
+        judgeProvider: providers.judgeProviderName,
+      },
     });
     if (skillBudgetStop) {
       stopForBudget(skillBudgetStop);
@@ -274,27 +272,27 @@ export async function evaluateSingleModel(
     }
     // The naked-baseline pass spends too; a stop there leaves the
     // skill pass's criterion results stored but the run unverdicted.
-    const evaluationFailure = detectInfrastructureFailure({
-      triggers: triggerResults,
-      outcomes: [...outcomes, ...baselineOutcomes],
-      judgments: [...allJudgments, ...baselineJudgments],
-      executionProvider: providers.providerName,
-      judgeProvider: providers.judgeProviderName,
-    });
-    const evaluationBudgetStop = resolvePhaseBudgetStop({
+    const { failure: evaluationFailure, stop: evaluationBudgetStop } = resolvePhaseOutcome({
       costSession,
       runBudget,
-      failure: evaluationFailure,
       model,
       modelStart,
+      detection: {
+        triggers: triggerResults,
+        outcomes: [...outcomes, ...baselineOutcomes],
+        judgments: [...allJudgments, ...baselineJudgments],
+        executionProvider: providers.providerName,
+        judgeProvider: providers.judgeProviderName,
+      },
     });
     if (evaluationBudgetStop) {
       stopForBudget(evaluationBudgetStop);
       return { status: "budget-stopped" as const };
     }
 
-    const { ranRegression, scoreCard, decision, report, promotionEvidence, blocked } =
+    const { ranRegression, scoreCard, decision, report, promotionEvidence, blocked, triggerGate } =
       evaluateModelGovernance({
+        triggerEvidence,
         opts,
         regressionBaselineSnapshot: context.regressionBaselineSnapshot,
         incompleteEvaluation: Boolean(evaluationFailure),
@@ -346,7 +344,10 @@ export async function evaluateSingleModel(
     // Executions cut off at the output-token limit were judged on truncated
     // text: warn (printed and signed as gate_reasons, recorded below) and list
     // the cases in the result, so they never pass as complete output.
-    allResults[model] = withOutputTokenLimits(result, report, outcomes, baselineOutcomes);
+    allResults[model] = {
+      ...withOutputTokenLimits(result, report, outcomes, baselineOutcomes),
+      trigger_gate: triggerGate,
+    };
     if (gateDecisionValue === GateDecision.FAIL || gateDecisionValue === GateDecision.ERROR) {
       runHadFailure = true;
     }

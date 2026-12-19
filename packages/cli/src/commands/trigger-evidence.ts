@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { computeMetrics, type TriggerResult } from "@j-rig/core";
+import { computeMetrics, type TriggerMeasurementStatus, type TriggerResult } from "@j-rig/core";
 import { recordArtifact, type JRigDatabase } from "@j-rig/db";
 
 /** Keep routing prompts/reasoning private; retain re-computable decisions in portable evidence. */
@@ -12,7 +12,7 @@ export function storeTriggerEvidence(
   enabled: boolean,
   results: TriggerResult[],
 ) {
-  const status = !enabled
+  const status: TriggerMeasurementStatus = !enabled
     ? "skipped"
     : results.length === 0
       ? "not_applicable"

@@ -92,6 +92,8 @@ async function runOne(
     network_timeout: "skipped",
     schema_violation: "skipped",
     network_failure: "skipped",
+    server_error: "skipped",
+    response_too_large: "skipped",
     output_token_limit: "skipped",
     unknown: "skipped",
   };

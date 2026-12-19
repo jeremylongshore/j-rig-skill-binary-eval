@@ -43,3 +43,32 @@ export function emptyOutputTokenLimitError(
       `before any content was emitted.`,
   });
 }
+
+/**
+ * Byte cap on one provider HTTP response body. Every real completion is far
+ * smaller (the largest is an 8192-token execution, well under 1 MiB); the cap
+ * stops a runaway or hostile endpoint from filling memory and turns it into a
+ * typed `response_too_large` failure instead of an unexplained stall.
+ */
+export const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+
+/** `JRIG_MAX_RESPONSE_BYTES` overrides the default when it is a positive integer. */
+export function resolveMaxResponseBytes(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+  const n = Number(env.JRIG_MAX_RESPONSE_BYTES);
+  return Number.isSafeInteger(n) && n > 0 ? n : DEFAULT_MAX_RESPONSE_BYTES;
+}
+
+/** Thrown by the fetch transport when a response body exceeds its byte cap. */
+export class ResponseTooLargeError extends Error {
+  readonly limitBytes: number;
+  constructor(limitBytes: number, observedBytes: number) {
+    super(
+      `response too large: the body exceeded the ${limitBytes}-byte cap ` +
+        `(read ${observedBytes} bytes before stopping); nothing was parsed`,
+    );
+    this.name = "ResponseTooLargeError";
+    this.limitBytes = limitBytes;
+  }
+}

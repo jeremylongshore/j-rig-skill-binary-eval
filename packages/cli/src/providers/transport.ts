@@ -23,6 +23,8 @@
  * what gets measured).
  */
 
+import { resolveMaxResponseBytes, ResponseTooLargeError } from "./output-limits.js";
+
 /** Vendor-shaped HTTP request issued by an adapter. */
 export interface TransportRequest {
   /** Fully-qualified endpoint URL. */
@@ -69,7 +71,8 @@ export type Transport = (req: TransportRequest) => Promise<TransportResponse>;
  * to pass them to `fetch`. It never logs them. (CISO G-2): it spawns no
  * subprocess and forwards no environment.
  */
-export function createFetchTransport(): Transport {
+export function createFetchTransport(options: { maxResponseBytes?: number } = {}): Transport {
+  const maxResponseBytes = options.maxResponseBytes ?? resolveMaxResponseBytes();
   return async (req: TransportRequest): Promise<TransportResponse> => {
     const res = await fetch(req.url, {
       method: req.method,
@@ -77,9 +80,10 @@ export function createFetchTransport(): Transport {
       body: JSON.stringify(req.body),
       signal: req.signal,
     });
+    const text = await readCappedBody(res, maxResponseBytes);
     let json: unknown = null;
     try {
-      json = await res.json();
+      json = JSON.parse(text);
     } catch {
       json = null;
     }
@@ -96,4 +100,32 @@ export function createFetchTransport(): Transport {
       ...(Number.isFinite(seconds) ? { retryAfterSeconds: Math.max(0, seconds) } : {}),
     };
   };
+}
+
+/**
+ * Read a response body, refusing it once it passes `limit` bytes. A declared
+ * Content-Length over the cap is refused before reading; a streamed body is
+ * cancelled as soon as it crosses the cap.
+ */
+export async function readCappedBody(res: Response, limit: number): Promise<string> {
+  const declared = Number(res.headers.get("content-length") ?? NaN);
+  if (Number.isFinite(declared) && declared > limit) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new ResponseTooLargeError(limit, declared);
+  }
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => undefined);
+      throw new ResponseTooLargeError(limit, total);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }

@@ -471,6 +471,32 @@ describe("SkillEvalSpecSchema budget", () => {
   });
 });
 
+describe("SkillEvalSpecSchema trigger_thresholds", () => {
+  const baseSpec = {
+    spec_version: "1.0" as const,
+    skill_name: "test-skill",
+    description: "test",
+    criteria: [{ id: "c1", description: "test", method: "judge" as const }],
+    test_cases: [{ id: "t1", description: "test", tier: "core" as const, prompt: "test" }],
+  };
+  const spec = (trigger_thresholds: unknown) =>
+    SkillEvalSpecSchema.safeParse({ ...baseSpec, trigger_thresholds });
+
+  it("accepts min_recall and/or min_precision with no schema default", () => {
+    const parsed = spec({ min_recall: 0.8 });
+    expect(parsed.success && parsed.data.trigger_thresholds).toEqual({ min_recall: 0.8 });
+    expect(spec({ min_recall: 1, min_precision: 0 }).success).toBe(true);
+    expect(SkillEvalSpecSchema.parse(baseSpec).trigger_thresholds).toBeUndefined();
+  });
+
+  it("rejects an empty object, unknown keys and out-of-range values", () => {
+    expect(spec({}).success).toBe(false);
+    expect(spec({ min_f1: 0.5 }).success).toBe(false);
+    expect(spec({ min_recall: 1.5 }).success).toBe(false);
+    expect(spec({ min_precision: -0.1 }).success).toBe(false);
+  });
+});
+
 describe("profile ID uniqueness", () => {
   const criterion = { id: "blocker", description: "Must pass", method: "judge", blocker: true };
   const testCase = {

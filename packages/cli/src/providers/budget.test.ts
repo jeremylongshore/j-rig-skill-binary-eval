@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { ProviderError } from "@j-rig/core";
 import type { CompletionRequest, CompletionResult, ExecutionProvider, Provider } from "@j-rig/core";
 import {
   BudgetExceededError,
@@ -217,5 +218,190 @@ describe("cross-model usage totals", () => {
     second.record("second", { inputTokens: 1, outputTokens: 0 });
     expect(budget.spent().tokens).toBeNull();
     expect(budget.check()).toMatchObject({ limit: "max_tokens", observed: null });
+  });
+});
+
+// Fault injection (bd_000-projects-g0ziy.8.3): a failed call leaves its usage
+// unknown, so `max_usd` cannot be enforced afterwards. The stop must name the
+// failure as its cause instead of masking it, and a hung call must be aborted at
+// the wall-clock limit rather than at the HTTP client's own timeout.
+function failingProvider(error: unknown): Provider {
+  return {
+    name: "fixture",
+    version: "0",
+    complete: async () => {
+      throw error;
+    },
+    completeStream: async function* (): AsyncGenerator<never> {
+      yield* [];
+      throw error;
+    },
+    callTool: async () => {
+      throw error;
+    },
+    batch: async () => [],
+  } as unknown as Provider;
+}
+
+/** Never answers; rejects only when its signal aborts. */
+function hangingProvider(seen: { signal?: AbortSignal }): Provider {
+  const hang = (r: CompletionRequest) =>
+    new Promise<never>((_, reject) => {
+      seen.signal = r.signal;
+      r.signal?.addEventListener("abort", () =>
+        reject(Object.assign(new Error("This operation was aborted"), { name: "AbortError" })),
+      );
+    });
+  return {
+    name: "fixture",
+    version: "0",
+    complete: hang,
+    completeStream: async function* (r: CompletionRequest) {
+      yield await hang(r);
+    },
+    callTool: hang,
+    batch: async () => [],
+  } as unknown as Provider;
+}
+
+describe("provider failure causes under a budget", () => {
+  const http402 = new ProviderError({
+    category: "rate_limit",
+    providerName: "deepseek",
+    message: "HTTP 402 payment required / insufficient balance: Insufficient Balance",
+    retryable: false,
+  });
+
+  it("names the failed call as the cause when max_usd becomes unenforceable", async () => {
+    const budget = new RunBudget({ max_usd: 5 }, { max_usd: "run" }, () => 1_000);
+    const meter = new EvalCostMeter();
+    meter.phase = "judge";
+    budget.attach(meter, "deepseek-v4-flash");
+    const provider = new BudgetGuardedProvider(
+      new CostTrackingProvider(failingProvider(http402), meter),
+      budget,
+    );
+    await expect(provider.complete(req())).rejects.toBe(http402);
+    const stop = budget.check()!;
+    expect(stop).toMatchObject({
+      limit: "max_usd",
+      observed: null,
+      cause: {
+        phase: "judge",
+        provider: "deepseek",
+        category: "rate_limit",
+        retryable: false,
+        message: expect.stringContaining("Insufficient Balance"),
+      },
+    });
+    // A priced model with a failed call is not "no rate on file".
+    expect(stop.reason).not.toMatch(/no rate on file/);
+    expect(stop.reason).toMatch(/usage is unknown after a provider failure \(deepseek rate_limit/);
+  });
+
+  it("keeps the no-rate reason, without a cause, for a genuinely unpriced model", async () => {
+    const budget = new RunBudget({ max_usd: 5 }, {}, () => 1_000);
+    const meter = new EvalCostMeter();
+    budget.attach(meter, "unpriced-model");
+    const provider = new BudgetGuardedProvider(
+      new CostTrackingProvider(failingProvider(http402), meter),
+      budget,
+    );
+    await expect(provider.complete(req("unpriced-model"))).rejects.toBe(http402);
+    const stop = budget.check()!;
+    expect(stop.reason).toMatch(/no rate on file for unpriced-model/);
+    expect(stop.cause).toBeUndefined();
+  });
+
+  it("records only the first provider failure and ignores non-provider errors", () => {
+    const budget = new RunBudget({ max_tokens: 10 }, {}, () => 1_000);
+    const meter = new EvalCostMeter();
+    budget.attach(meter, "deepseek-v4-flash");
+    budget.recordFailure(new Error("not a provider error"));
+    budget.recordFailure(http402);
+    budget.recordFailure(
+      new ProviderError({ category: "server_error", providerName: "x", message: "later" }),
+    );
+    meter.finish(meter.begin("deepseek-v4-flash"), null, "failed");
+    expect(budget.check()).toMatchObject({
+      limit: "max_tokens",
+      cause: { category: "rate_limit", provider: "deepseek" },
+    });
+  });
+});
+
+describe("wall-clock abort of an in-flight call", () => {
+  it("aborts a hung call at max_wall_ms and latches a max_wall_ms stop", async () => {
+    vi.useFakeTimers();
+    try {
+      const budget = new RunBudget(
+        { max_wall_ms: 90_000, max_usd: 5 },
+        { max_wall_ms: "run" },
+        Date.now,
+      );
+      const meter = new EvalCostMeter();
+      meter.phase = "execution";
+      budget.attach(meter, "deepseek-v4-flash");
+      const seen: { signal?: AbortSignal } = {};
+      const provider = new BudgetGuardedProvider(
+        new CostTrackingProvider(hangingProvider(seen), meter),
+        budget,
+      );
+      let settled: unknown;
+      const call = provider.complete(req()).catch((error: unknown) => (settled = error));
+      await vi.advanceTimersByTimeAsync(89_999);
+      expect(settled).toBeUndefined();
+      expect(seen.signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await call;
+      expect(seen.signal?.aborted).toBe(true);
+      expect(settled).toBeInstanceOf(BudgetExceededError);
+      // The wall-clock reason wins over the max_usd the aborted call made unenforceable.
+      expect(budget.stop).toMatchObject({
+        limit: "max_wall_ms",
+        max: 90_000,
+        observed: 90_000,
+        phase: "execution",
+        reason: expect.stringMatching(/the in-flight call was aborted/),
+      });
+      expect(budget.stop?.cause).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("combines the caller's own signal and clears the timer after a normal call", async () => {
+    vi.useFakeTimers();
+    try {
+      const { budget, provider } = harness({ max_wall_ms: 1_000 });
+      const caller = new AbortController();
+      await provider.complete({ ...req(), signal: caller.signal });
+      expect(vi.getTimerCount()).toBe(0);
+      expect(budget.stop).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("aborts a hung stream at max_wall_ms", async () => {
+    vi.useFakeTimers();
+    try {
+      const budget = new RunBudget({ max_wall_ms: 500 }, {}, Date.now);
+      const meter = new EvalCostMeter();
+      budget.attach(meter, "deepseek-v4-flash");
+      const provider = new BudgetGuardedProvider(hangingProvider({}), budget);
+      const drain = (async () => {
+        for await (const _ of provider.completeStream(req())) void _;
+      })().catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(await drain).toBeInstanceOf(BudgetExceededError);
+      expect(budget.stop?.limit).toBe("max_wall_ms");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves calls unbounded when no wall-clock limit is set", () => {
+    expect(new RunBudget({ max_calls: 3 }).wallClockSignal()).toBeNull();
   });
 });

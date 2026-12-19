@@ -6,7 +6,8 @@ import type { CostPolicy } from "@intentsolutions/refiner-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RunBudget } from "../providers/budget.js";
 import { EvalCostMeter } from "../providers/cost-tracking.js";
-import { resolvePhaseBudgetStop } from "./eval-budget-phase.js";
+import { ProviderError, type JudgmentResult, type TriggerResult } from "@j-rig/core";
+import { resolvePhaseBudgetStop, resolvePhaseOutcome } from "./eval-budget-phase.js";
 import type { EvalInfrastructureFailure } from "./eval-infrastructure-failure.js";
 
 type Input = Parameters<typeof resolvePhaseBudgetStop>[0];
@@ -207,5 +208,86 @@ describe("eval phase budget decisions", () => {
       observed: null,
       source: "cost-policy",
     });
+  });
+});
+
+// Fault injection (bd_000-projects-g0ziy.8.3): a budget stop caused by a
+// provider failure (usage unknown) must report that failure, never mask it.
+describe("phase outcome attribution of a provider-caused budget stop", () => {
+  const http500 = new ProviderError({
+    category: "server_error",
+    providerName: "deepseek",
+    message: "HTTP 500 server error: upstream exploded",
+  });
+
+  function caused(phase: "trigger" | "judge") {
+    const runBudget = new RunBudget({ max_usd: 5 }, { max_usd: "run" }, () => 5000);
+    const meter = new EvalCostMeter();
+    meter.phase = phase;
+    runBudget.attach(meter, "deepseek-v4-flash");
+    meter.finish(meter.begin("deepseek-v4-flash"), null, "failed");
+    runBudget.recordFailure(http500);
+    return { runBudget, model: "deepseek-v4-flash", modelStart: 1000 };
+  }
+  const detection = (over: Partial<Parameters<typeof resolvePhaseOutcome>[0]["detection"]>) => ({
+    outcomes: [],
+    judgments: [],
+    executionProvider: "deepseek",
+    judgeProvider: "deepseek",
+    ...over,
+  });
+
+  it("reports the trigger failure's own cause, not the unenforceable budget", () => {
+    const state = caused("trigger");
+    state.runBudget.check(); // the next guarded call latched the stop
+    const refused: TriggerResult = {
+      test_case_id: "b",
+      expected: "should_trigger",
+      outcome: "error",
+      selected_skill: null,
+      reasoning: "eval budget exhausted: max_usd $5.0000 cannot be enforced",
+    } as TriggerResult;
+    const failed: TriggerResult = {
+      ...refused,
+      test_case_id: "a",
+      reasoning: "HTTP 500 server error: upstream exploded",
+    } as TriggerResult;
+    const outcome = resolvePhaseOutcome({
+      ...state,
+      detection: detection({ triggers: [failed, refused] }),
+    });
+    expect(outcome.stop).toBeNull();
+    expect(outcome.failure).toMatchObject({
+      phase: "trigger",
+      provider: "deepseek",
+      category: "server_error",
+      retryable: true,
+      affected: 2,
+      total: 2,
+    });
+    expect(outcome.failure!.message).toMatch(
+      /^HTTP 500 server error: upstream exploded \(afterwards max_usd \$5\.0000 cannot be enforced/,
+    );
+  });
+
+  it("synthesizes the failure when the stop latches at the boundary with no dead unit", () => {
+    const state = caused("judge");
+    const survived = { method: "judge", verdict: "unsure", criterion_id: "c" } as JudgmentResult;
+    const outcome = resolvePhaseOutcome({
+      ...state,
+      detection: detection({ judgments: [survived, survived] }),
+    });
+    expect(state.runBudget.stop?.cause?.category).toBe("server_error");
+    expect(outcome).toMatchObject({
+      stop: null,
+      failure: { phase: "judge", category: "server_error", affected: 1, total: 2 },
+    });
+  });
+
+  it("keeps an ordinary budget stop (no provider failure) on the budget path", () => {
+    const state = input(true);
+    const outcome = resolvePhaseOutcome({ ...state, detection: detection({}) });
+    expect(outcome.failure).toBeNull();
+    expect(outcome.stop).toMatchObject({ limit: "max_calls" });
   });
 });

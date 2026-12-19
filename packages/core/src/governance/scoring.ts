@@ -1,3 +1,4 @@
+import type { TriggerGate } from "./trigger-gate.js";
 import type { Criterion } from "../schemas/criterion.js";
 import type { JudgmentResult } from "../judgment/types.js";
 import type {
@@ -41,6 +42,12 @@ export interface BuildLaunchReportOptions {
    * survived is not a measurement, so it can never read as `ship`.
    */
   readonly evaluationError?: string;
+  /**
+   * The trigger layer's effect ({@link assessTriggerGate}). Its blockers make
+   * the decision `block` (a declared trigger threshold was missed); its
+   * warnings are reported and never change the decision.
+   */
+  readonly triggerGate?: Pick<TriggerGate, "blockers" | "warnings">;
 }
 
 /**
@@ -119,6 +126,7 @@ export function computeScoreCard(
  *
  * Decision rules (non-negotiable):
  * - Zero criteria graded → BLOCK (nothing was evaluated, so nothing can ship)
+ * - (in {@link buildLaunchReport}) a missed declared trigger threshold → BLOCK
  * - Any blocker failure → BLOCK
  * - Any sacred regression → BLOCK
  * - Obsolete candidate → OBSOLETE_REVIEW
@@ -157,8 +165,11 @@ export function buildLaunchReport(
   opts: BuildLaunchReportOptions = {},
 ): LaunchReport {
   const evaluationError = opts.evaluationError;
+  const triggerBlockers = opts.triggerGate?.blockers ?? [];
   const decision: RolloutDecision =
-    evaluationError !== undefined ? "block" : decideRollout(score, isObsolete);
+    evaluationError !== undefined || triggerBlockers.length > 0
+      ? "block"
+      : decideRollout(score, isObsolete);
 
   const blockers: string[] = [];
   const warnings: string[] = [];
@@ -166,6 +177,7 @@ export function buildLaunchReport(
   if (evaluationError !== undefined) {
     blockers.push(`evaluation incomplete: ${evaluationError}`);
   }
+  blockers.push(...triggerBlockers);
   if (score.total_criteria === 0) {
     blockers.push("no criteria were graded; nothing was evaluated");
   }
@@ -199,6 +211,8 @@ export function buildLaunchReport(
   if (nonBlockerFailures > 0 && score.blocker_failures === 0) {
     warnings.push(`${nonBlockerFailures} non-blocker criterion evaluation(s) failed`);
   }
+
+  warnings.push(...(opts.triggerGate?.warnings ?? []));
 
   const reasoning =
     evaluationError !== undefined

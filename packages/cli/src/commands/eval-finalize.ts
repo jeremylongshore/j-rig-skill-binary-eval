@@ -49,7 +49,7 @@ export function finalizeEvaluation(input: FinalizeInput): void {
   // A budget stop leaves the remaining models unstarted; say so in the
   // result rather than omitting them. Every row carries the invocation's
   // budget summary when one was set.
-  if (budgetStopSeen) {
+  if (budgetStopSeen || runBudget.stop) {
     for (const m of models) {
       allResults[m] ??= { model: m, skipped: "budget_exhausted" };
     }

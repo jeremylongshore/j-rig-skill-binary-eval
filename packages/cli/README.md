@@ -185,7 +185,11 @@ Interrupted or failed executions retain bounded partial observations and are not
 When `--emit-bundle <path>` is used, each `j-rig:local:<skill>.<model>` row
 also carries the versioned `j-rig/skill-promotion/v1` identity, grader,
 threshold, and regression metadata. A row with no `--regression-baseline` is
-honestly advisory for promotion even when the legacy report says `ship`. See
+honestly advisory for promotion even when the legacy report says `ship`.
+`--regression-baseline` accepts that bundle file (one model's row; its
+per-case criterion verdicts fold to the weakest verdict per criterion) as well
+as the legacy `[{ criterion_id, verdict }]` array. A multi-row, `error`,
+non-ground-truth or malformed bundle is refused. See
 `000-docs/042-AT-SPEC-skill-promotion-evidence-2026-08-02.md`.
 
 `j-rig eval-batch <skills-root>` discovers `SKILL.md` leaves in sorted order,
@@ -344,7 +348,11 @@ class first in `gate_reasons`, and credential-free `metadata.error_detail`. The
 SQLite run is marked `failed`, the `--json` result carries `gate_decision:
 "error"` plus `evaluation_error`, and the process exits 2 after writing every
 artifact. HTTP 402 and messages such as `Insufficient Balance` are classified as
-non-retryable quota failures. A completed response with empty text is still
+non-retryable quota failures; a 5xx is a `server_error`, and a body over 8 MiB
+(`JRIG_MAX_RESPONSE_BYTES` overrides) is a `response_too_large`. Every HTTP
+failure message starts with its status. Under `--max-usd`/`--max-tokens` a
+failed call leaves usage unknown, but the row still names the failure itself,
+not the budget it made unenforceable. A completed response with empty text is still
 retained as a tool-dependent boundary observation, and `--samples` of 2 or more
 absorbs transient judge failures through the agreement vote. See
 [`000-docs/037-AT-SPEC-real-provider-failure-boundary-2026-08-02.md`](../../000-docs/037-AT-SPEC-real-provider-failure-boundary-2026-08-02.md).
@@ -401,6 +409,13 @@ coverage: an incorrect selection remains an explicit false-positive,
 false-negative or sibling-confusion outcome. It does not imply correct routing.
 Only complete trigger measurement appears in `dimensionsEvaluated`; the other
 statuses appear in `dimensionsSkipped` and remain distinguishable in metadata.
+
+Trigger metrics affect the rollout decision only when the spec declares
+`trigger_thresholds` (`min_recall`, `min_precision`, 0-1). Then a completed
+measurement below either threshold is a blocker (`block`, exit 4) named in the
+bundle's `gate_reasons`. Without thresholds they are advisory, and the report
+warns whenever recall or precision is below 1. Each model result carries
+`trigger_gate` (`advisory`, `pass`, `fail` or `not_measured`).
 
 A trigger-provider error follows the existing infrastructure-failure rule:
 `gate_decision: error`, no promotion evidence, failed stored run and exit 2 after

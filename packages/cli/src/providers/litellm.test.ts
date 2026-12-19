@@ -169,7 +169,9 @@ describe("LiteLlmProvider — EC-4 error categories", () => {
     [429, "rate_limit"],
     [408, "network_timeout"],
     [504, "network_timeout"],
-    [500, "unknown"],
+    [500, "server_error"],
+    [502, "server_error"],
+    [402, "rate_limit"],
   ] as const)("maps HTTP %i to category %s", async (status, category) => {
     const { transport } = fakeTransport(() => ({
       status,

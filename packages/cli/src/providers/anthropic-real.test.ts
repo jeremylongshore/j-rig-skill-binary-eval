@@ -375,7 +375,9 @@ describe("RealAnthropicProvider — fail-closed error categorization (all status
       [408, "network_timeout"],
       [504, "network_timeout"],
       [529, "network_timeout"],
-      [500, "unknown"],
+      [500, "server_error"],
+      [502, "server_error"],
+      [402, "rate_limit"],
       [302, "unknown"],
     ];
     for (const [status, category] of cases) {
@@ -384,7 +386,10 @@ describe("RealAnthropicProvider — fail-closed error categorization (all status
       const err = await rejection(provider.complete({ model: "sonnet", messages: USER }));
       expect(isProviderError(err)).toBe(true);
       expect(err).toMatchObject({ category, providerName: "anthropic" });
-      expect((err as Error).message).toBe(`Anthropic API returned HTTP ${status}`);
+      // The status leads the message so the cause survives into the signed row.
+      expect((err as Error).message).toMatch(
+        new RegExp(`^HTTP ${status} [a-z /]+: Anthropic API returned HTTP ${status}$`),
+      );
     }
   });
 
@@ -575,7 +580,10 @@ describe("RealAnthropicProvider — response normalization edges", () => {
     ]);
     expect(results[0]).toMatchObject({ text: "answer-1" });
     expect(isProviderError(results[1])).toBe(true);
-    expect(results[1]).toMatchObject({ category: "authentication", message: "bad key" });
+    expect(results[1]).toMatchObject({
+      category: "authentication",
+      message: "HTTP 401 authentication failed: bad key",
+    });
   });
 });
 

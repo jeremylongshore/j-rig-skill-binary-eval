@@ -56,6 +56,7 @@ import type {
   ToolDefinition,
 } from "@j-rig/core";
 import { createFetchTransport, type Transport, type TransportResponse } from "./transport.js";
+import { providerErrorForStatus, providerErrorForThrow } from "./http-errors.js";
 import { extractVerdict } from "./verdict.js";
 import { emptyOutputTokenLimitError, resolveExecutionMaxTokens } from "./output-limits.js";
 
@@ -197,42 +198,13 @@ function toAnthropicPayload(messages: ChatMessage[]): {
   };
 }
 
-/** Translate a non-2xx Anthropic response into a categorized ProviderError. */
+/** Translate a non-2xx Anthropic response into a categorized ProviderError (shared mapping). */
 function errorForStatus(status: number, body: unknown): ProviderError {
-  const message =
-    (((body as Record<string, unknown> | null)?.error as Record<string, unknown> | undefined)
-      ?.message as string | undefined) ?? `Anthropic API returned HTTP ${status}`;
-  if (status === 401 || status === 403) {
-    return new ProviderError({ category: "authentication", providerName: ADAPTER_NAME, message });
-  }
-  if (status === 404) {
-    return new ProviderError({ category: "model_not_found", providerName: ADAPTER_NAME, message });
-  }
-  if (status === 429) {
-    return new ProviderError({ category: "rate_limit", providerName: ADAPTER_NAME, message });
-  }
-  if (status === 408 || status === 504 || status === 529) {
-    return new ProviderError({ category: "network_timeout", providerName: ADAPTER_NAME, message });
-  }
-  return new ProviderError({ category: "unknown", providerName: ADAPTER_NAME, message });
+  return providerErrorForStatus(ADAPTER_NAME, status, body, [408, 504, 529], "Anthropic API");
 }
 
 function errorForThrow(err: unknown): ProviderError {
-  if (err instanceof ProviderError) return err;
-  if (err instanceof Error && (err.name === "AbortError" || /abort|timeout/i.test(err.message))) {
-    return new ProviderError({
-      category: "network_timeout",
-      providerName: ADAPTER_NAME,
-      message: err.message,
-      originalError: err,
-    });
-  }
-  return new ProviderError({
-    category: "unknown",
-    providerName: ADAPTER_NAME,
-    message: err instanceof Error ? err.message : String(err),
-    originalError: err,
-  });
+  return providerErrorForThrow(ADAPTER_NAME, err);
 }
 
 /** Extract the concatenated text from an Anthropic `content` block array. */
