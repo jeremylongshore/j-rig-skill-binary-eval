@@ -20,6 +20,24 @@
 
 ### Fixed
 
+- **`j-rig check` now flags a release-deciding judge criterion with no
+  `judge_prompt`.** Without one the judge grades from the description alone; a
+  real run blocked a good skill on every trial that way. `check` reads `--spec`
+  or an `eval-spec.yaml` beside SKILL.md and warns for each `blocker` or
+  `regression_critical` (sacred) judge criterion missing a prompt;
+  `--strict-judge-prompts` makes those errors (exit 1). Deterministic and
+  lower-severity criteria are not flagged. A spec beside SKILL.md that fails to
+  load is a warning pointing at `j-rig validate`; an explicit `--spec` that fails
+  to load is an error.
+- **Eval headroom now says what it counts.** `report.headroom` /
+  `metadata.headroom` from `j-rig eval` counted criterion×case rows as
+  `trials` and built a 95% interval as if they were independent. The
+  assessment now carries additive `trial_unit: "criterion_case_rows"` and a
+  `unit_note`, and the console line says "criterion×case rows" and that the
+  interval treats rows as independent. `trials`, `status` and
+  `confidence_interval_95` keep their names and values, so existing consumers
+  are unaffected. Unified-report cells count real runs (`independent_runs`).
+
 - **An errored evaluation no longer reports `ship`.** When a provider failure
   makes an evaluation incomplete (signed `error` row, exit 2), the `--json`
   result's legacy `report.decision` and top-level `decision` used to be

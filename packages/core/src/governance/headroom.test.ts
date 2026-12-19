@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assessHeadroom, DEFAULT_HEADROOM_CEILING } from "./headroom.js";
+import { assessHeadroom, CRITERION_CASE_ROWS_NOTE, DEFAULT_HEADROOM_CEILING } from "./headroom.js";
 
 describe("assessHeadroom", () => {
   it("flags a perfect score as saturated under the runtime default", () => {
@@ -44,5 +44,22 @@ describe("assessHeadroom", () => {
     expect(() => assessHeadroom({ passed: 1, trials: 2, ceiling: 0 })).toThrow(/ceiling/);
     expect(() => assessHeadroom({ passed: 1, trials: 2, ceiling: 1.2 })).toThrow(/ceiling/);
     expect(() => assessHeadroom({ passed: 1, trials: 2, ceiling: Number.NaN })).toThrow(/ceiling/);
+  });
+
+  it("labels independent runs by default, with no caveat", () => {
+    const result = assessHeadroom({ passed: 8, trials: 10 });
+    expect(result.trial_unit).toBe("independent_runs");
+    expect(result).not.toHaveProperty("unit_note");
+  });
+
+  it("labels criterion×case rows as not independent trials, keeping the legacy fields", () => {
+    const result = assessHeadroom({ passed: 5, trials: 5, unit: "criterion_case_rows" });
+    expect(result.trial_unit).toBe("criterion_case_rows");
+    expect(result.unit_note).toBe(CRITERION_CASE_ROWS_NOTE);
+    expect(result.unit_note).toMatch(/criterion×case rows, not independent trials/);
+    // Backward compatible: consumers that read status/trials/interval are unchanged.
+    expect(result.trials).toBe(5);
+    expect(result.status).toBe("saturated");
+    expect(result.confidence_interval_95).not.toBeNull();
   });
 });

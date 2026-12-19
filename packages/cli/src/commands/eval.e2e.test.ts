@@ -81,6 +81,8 @@ interface GateRow {
         ceiling_source?: string;
         passed?: number;
         trials?: number;
+        trial_unit?: string;
+        unit_note?: string;
       };
     };
   };
@@ -845,7 +847,10 @@ function assertPromotionEligibilityAndHeadroom(row: GateRow): void {
     ceiling_source: "default",
     passed: row.predicate.metadata?.passed,
     trials: row.predicate.metadata?.total_criteria,
+    // The scorecard counts criterion×case rows; the row says so.
+    trial_unit: "criterion_case_rows",
   });
+  expect(row.predicate.metadata?.headroom?.unit_note).toMatch(/not independent trials/);
   expect(["saturated", "near_ceiling", "headroom", "no_data"]).toContain(
     row.predicate.metadata?.headroom?.status,
   );

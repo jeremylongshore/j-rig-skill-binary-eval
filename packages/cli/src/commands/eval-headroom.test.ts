@@ -25,4 +25,17 @@ describe("formatHeadroom", () => {
       "Eval headroom unknown: no criteria were scored",
     );
   });
+
+  it("names criterion×case rows and the independence assumption for an eval run", () => {
+    expect(
+      formatHeadroom(assessHeadroom({ passed: 5, trials: 5, unit: "criterion_case_rows" })),
+    ).toBe(
+      "Eval saturated: 5/5 criterion×case rows passed (100%) at or above the 95% (default) ceiling; it cannot show that a change helped",
+    );
+    expect(
+      formatHeadroom(assessHeadroom({ passed: 9, trials: 10, unit: "criterion_case_rows" })),
+    ).toBe(
+      "Eval near ceiling: 9/10 criterion×case rows passed (90%); the 95% interval (rows treated as independent) reaches the 95% (default) ceiling",
+    );
+  });
 });
