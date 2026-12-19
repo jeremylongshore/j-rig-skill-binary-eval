@@ -17,14 +17,33 @@ export const DEFAULT_HEADROOM_CEILING = 0.95;
  */
 export type HeadroomStatus = "saturated" | "near_ceiling" | "headroom" | "no_data";
 
+/**
+ * What `trials` counts.
+ * - `independent_runs`: separate graded runs; the Wilson interval's
+ *   independence assumption holds (unified-report cells).
+ * - `criterion_case_rows`: one row per criterion per test case in a single
+ *   eval (`j-rig eval`). Rows share a case and a criterion, so they are not
+ *   independent Bernoulli trials and the interval is indicative only.
+ */
+export type HeadroomTrialUnit = "independent_runs" | "criterion_case_rows";
+
+/** The `unit_note` carried when the unit is `criterion_case_rows`. */
+export const CRITERION_CASE_ROWS_NOTE =
+  "trials counts criterion×case rows, not independent trials; the 95% interval treats rows as independent and is indicative only";
+
 export interface HeadroomAssessment {
   status: HeadroomStatus;
   ceiling: number;
   ceiling_source: "spec" | "default";
   passed: number;
+  /** Count of scored units; see {@link HeadroomAssessment.trial_unit}. Name kept for consumers. */
   trials: number;
   pass_rate: number | null;
   confidence_interval_95: WilsonInterval | null;
+  /** Additive: what `trials` counts. */
+  trial_unit: HeadroomTrialUnit;
+  /** Additive: present only when `trials` are not independent. */
+  unit_note?: string;
 }
 
 export interface HeadroomInput {
@@ -32,6 +51,8 @@ export interface HeadroomInput {
   trials: number;
   /** The spec's `headroom_ceiling`; omitted means the runtime default. */
   ceiling?: number;
+  /** What `trials` counts; omitted means `independent_runs`. */
+  unit?: HeadroomTrialUnit;
 }
 
 /**
@@ -61,5 +82,7 @@ export function assessHeadroom(input: HeadroomInput): HeadroomAssessment {
     trials: input.trials,
     pass_rate,
     confidence_interval_95: interval,
+    trial_unit: input.unit ?? "independent_runs",
+    ...(input.unit === "criterion_case_rows" ? { unit_note: CRITERION_CASE_ROWS_NOTE } : {}),
   };
 }

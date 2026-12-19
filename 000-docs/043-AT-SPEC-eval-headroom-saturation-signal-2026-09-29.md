@@ -35,7 +35,15 @@ substrate (000-docs/033), so small criterion counts are treated honestly: 9 of
 10 is `near_ceiling`, 8 of 10 is `headroom`, at the default ceiling.
 
 The assessment records `ceiling`, `ceiling_source` (`spec` or `default`),
-`passed`, `trials`, `pass_rate`, and `confidence_interval_95`.
+`passed`, `trials`, `pass_rate`, `confidence_interval_95`, and `trial_unit`.
+
+**Unit (2026-12).** In `j-rig eval`, `trials` counts criterion×case rows of one
+run. Rows that share a test case or a criterion are not independent Bernoulli
+trials, so the Wilson interval there is indicative only. Those assessments carry
+`trial_unit: "criterion_case_rows"` and a `unit_note` saying so, and the console
+line names the unit. Unified-report cells count graded runs and use the default
+`independent_runs`. The fields were added, not renamed, so readers of `status`,
+`trials` and `confidence_interval_95` are unchanged.
 
 ## Decisions
 

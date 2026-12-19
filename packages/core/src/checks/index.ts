@@ -1,4 +1,5 @@
 export { checkPackage } from "./package-checker.js";
+export { checkJudgePrompts, type JudgePromptCheckOptions } from "./judge-prompt-check.js";
 
 export {
   registerCheck,
