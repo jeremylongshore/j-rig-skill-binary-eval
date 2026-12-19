@@ -26,7 +26,7 @@ import { evaluateModelGovernance, sanitizeSegment } from "./eval-governance-phas
 import { describeEvaluatedModel } from "./eval-model-result.js";
 import { recordEvaluatedModelCompletion } from "./eval-model-completion.js";
 import { reportEvalCost } from "./eval-cost-report.js";
-import { findOutputTokenLimits } from "./eval-output-limit.js";
+import { withOutputTokenLimits } from "./eval-output-limit.js";
 
 type ModelEvaluationResult =
   | { status: "budget-stopped" }
@@ -323,12 +323,6 @@ export async function evaluateSingleModel(
     // with a best-effort USD estimate. Stub runs record nothing.
     costReport = providers.real || claudeCodeSettings ? costMeter.report() : null;
 
-    // Executions cut off at the output-token limit were judged on truncated
-    // text. Say so in the warnings (printed and signed as gate_reasons) and
-    // list the cases in the result; never let them pass as complete output.
-    const outputTokenLimits = findOutputTokenLimits(outcomes, baselineOutcomes);
-    if (outputTokenLimits) report.warnings.push(outputTokenLimits.warning);
-
     const infraFailure = evaluationFailure;
     const { result, infraFailureReason, headroom, gateDecisionValue } = describeEvaluatedModel({
       infraFailure,
@@ -349,9 +343,10 @@ export async function evaluateSingleModel(
       batchLineage,
       triggerEvidence,
     });
-    allResults[model] = outputTokenLimits
-      ? { ...result, output_token_limits: outputTokenLimits.cases }
-      : result;
+    // Executions cut off at the output-token limit were judged on truncated
+    // text: warn (printed and signed as gate_reasons, recorded below) and list
+    // the cases in the result, so they never pass as complete output.
+    allResults[model] = withOutputTokenLimits(result, report, outcomes, baselineOutcomes);
     if (gateDecisionValue === GateDecision.FAIL || gateDecisionValue === GateDecision.ERROR) {
       runHadFailure = true;
     }

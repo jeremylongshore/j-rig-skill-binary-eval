@@ -1,4 +1,4 @@
-import type { ObservedOutcome } from "@j-rig/core";
+import type { LaunchReport, ObservedOutcome } from "@j-rig/core";
 
 /** One functional execution whose graded text stopped at the output-token limit. */
 export interface OutputTokenLimitCase {
@@ -54,4 +54,23 @@ export function findOutputTokenLimits(
       `${limits.join("/")}-token output limit and were judged on truncated output ` +
       `[${names.join(", ")}]; raise JRIG_MAX_OUTPUT_TOKENS to grade complete output`,
   };
+}
+
+/**
+ * Apply the output-token-limit finding to one evaluated model: append its
+ * warning to the launch report (printed, and signed as `gate_reasons` when the
+ * row is composed afterwards) and return the result with the affected cases
+ * listed under `output_token_limits`. Returns the result unchanged when no
+ * execution was truncated.
+ */
+export function withOutputTokenLimits<T extends object>(
+  result: T,
+  report: Pick<LaunchReport, "warnings">,
+  outcomes: readonly ObservedOutcome[],
+  baselineOutcomes: readonly ObservedOutcome[] = [],
+): T | (T & { output_token_limits: OutputTokenLimitCase[] }) {
+  const finding = findOutputTokenLimits(outcomes, baselineOutcomes);
+  if (!finding) return result;
+  report.warnings.push(finding.warning);
+  return { ...result, output_token_limits: finding.cases };
 }
