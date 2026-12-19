@@ -1,10 +1,12 @@
 # Rollout gate changelog
 
-## [Unreleased]
+## 2.5.0 — 2026-12-17
 
 ### Changed
 
 - Rows are read one at a time with the per-row reader of the bundled `@intentsolutions/core`, now 0.14.0 (was 0.13.0), following Core RFC 017 § 8. Each `ParsedRow` and `EvaluatedRow` carries a `status`: `valid`, `not_valid`, `other_predicate` or `malformed`. A row whose closed member (`gate_decision`, `advisory_severity`, `replay_fidelity_level`, `coverage_detail[].status`) holds a value the bundled kernel does not know is `not_valid`: it is kept and reported with its findings, has no `gate_decision`, never counts as a pass and never satisfies a required gate. A required gate that such a row claims is not covered and blocks, even when a valid row for the same gate passes. A statement of another predicate type is `other_predicate`: kept and not interpreted. Neither kind rejects the bundle on its own (a not-valid row's claimed gate ID still counts for `allow_unknown_gates: false`), and a bundle with no valid row blocks. A malformed row still blocks, citing its index. Up to 2.4.0 both kinds were schema-invalid and blocked the whole bundle.
+
+- Compared with 2.4.0, `decide()` changes in exactly two ways, both from `block` to `allow`, and only when every required gate is already covered by valid passing rows: the bundle also carries a not-valid row for a gate the policy does not require, or a statement of another predicate type. A not-valid row that claims a required gate still blocks, and so does a bundle with no valid row.
 
 ### Added
 
