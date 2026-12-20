@@ -8,6 +8,8 @@ const {
   EVIDENCE_RESERVE_MINUTES,
   SKILL_TIMEOUT_MS,
   executionEnvironment,
+  skillExecutionEnvironment,
+  loadRoster,
   EVAL_EXIT_BLOCKED,
   headroomStatuses,
   infrastructureFailureReason,
@@ -139,5 +141,69 @@ describe("nightly roster — completion budget", () => {
     expect(executionEnvironment("minimax", "MiniMax-M3", modelOverride)).toEqual(modelOverride);
     const gateway = { LLM_BASE_URL: "https://gateway.example/v1" };
     expect(executionEnvironment("minimax", "MiniMax-M3", gateway)).toEqual(gateway);
+  });
+
+  it("gives a skill its reviewed maxOutputTokens in place of the nightly default", () => {
+    const env = { EXISTING_SETTING: "kept" };
+    expect(
+      skillExecutionEnvironment({ key: "k", maxOutputTokens: 32768 }, "minimax", "MiniMax-M3", env),
+    ).toEqual({ ...env, JRIG_MAX_OUTPUT_TOKENS: "32768" });
+    expect(skillExecutionEnvironment({ key: "k" }, "minimax", "MiniMax-M3", env)).toEqual({
+      ...env,
+      JRIG_MAX_OUTPUT_TOKENS: "16384",
+    });
+    expect(env).toEqual({ EXISTING_SETTING: "kept" });
+  });
+
+  it("never applies a skill budget where the nightly default does not apply", () => {
+    const skill = { key: "k", maxOutputTokens: 32768 };
+    const explicit = { JRIG_MAX_OUTPUT_TOKENS: "4096" };
+    expect(skillExecutionEnvironment(skill, "minimax", "MiniMax-M3", explicit)).toEqual(explicit);
+    expect(skillExecutionEnvironment(skill, "openai", "gpt-4o-mini", {})).toEqual({});
+    expect(skillExecutionEnvironment(skill, "minimax", "different-model", {})).toEqual({});
+    const gateway = { LLM_BASE_URL: "https://gateway.example/v1" };
+    expect(skillExecutionEnvironment(skill, "minimax", "MiniMax-M3", gateway)).toEqual(gateway);
+  });
+
+  it("admits only an integer skill budget above the default and within the ceiling", () => {
+    const dir = mkdtempSync(join(tmpdir(), "jrig-roster-budget-"));
+    dirs.push(dir);
+    const path = join(dir, "roster.json");
+    const write = (maxOutputTokens: unknown) =>
+      writeFileSync(
+        path,
+        JSON.stringify({
+          source: { githubRepo: "o/r", ref: "a".repeat(40) },
+          provider: "minimax",
+          models: "MiniMax-M3",
+          samples: 5,
+          skills: [{ key: "k", path: "skills/k", maxOutputTokens }],
+        }),
+      );
+    for (const ok of [16385, 32768, 131072]) {
+      write(ok);
+      expect(loadRoster(path).skills[0].maxOutputTokens).toBe(ok);
+    }
+    for (const bad of [16384, 8192, 0, -1, 32768.5, "32768", 131073, null]) {
+      write(bad);
+      expect(() => loadRoster(path)).toThrow(/maxOutputTokens/);
+    }
+  });
+
+  it("raises the budget in the canonical roster only for the skills that exhausted it", () => {
+    const roster = JSON.parse(
+      readFileSync(new URL("../eval-roster/roster.json", import.meta.url), "utf8"),
+    );
+    const raised = roster.skills
+      .filter((s: { maxOutputTokens?: number }) => s.maxOutputTokens !== undefined)
+      .map((s: { key: string; maxOutputTokens: number }) => [s.key, s.maxOutputTokens]);
+    expect(raised).toEqual([
+      ["hubspot-warehouse-sync", 32768],
+      ["sentry-data-handling", 32768],
+      ["skill-creator", 32768],
+    ]);
+    expect(
+      loadRoster(new URL("../eval-roster/roster.json", import.meta.url).pathname).skills,
+    ).toHaveLength(roster.skills.length);
   });
 });

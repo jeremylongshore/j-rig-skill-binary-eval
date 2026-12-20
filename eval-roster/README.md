@@ -46,6 +46,16 @@ but quota admission and the per-skill deadline still apply. It does not change
 judge sampling, model identity, thinking mode, corpus, criteria, or promotion
 gates. A completed response that exhausted its budget is still an infrastructure
 error and is never automatically replayed.
+
+A roster skill may carry a reviewed `maxOutputTokens` (an integer above 16,384
+and at most 131,072) that replaces that default for that skill only, under the
+same conditions: explicit token, model or gateway settings still win and other
+providers are untouched. Since
+2026-12-20 `hubspot-warehouse-sync`, `sentry-data-handling` and `skill-creator`
+run at 32,768: MiniMax-M3's reasoning used the whole 16,384 budget on one of
+their cases before emitting any answer, so those skills were recorded `error`
+every night (j-rig#526). `audit-tests` keeps 16,384, the budget its reviewed
+calibration was collected at.
 Incomplete evaluations remain `error`; behavioral failures remain `fail`, and the
 existing signing and verification pipeline preserves both. A green Actions job
 alone is not evidence that all evaluations completed.

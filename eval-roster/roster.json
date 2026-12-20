@@ -42,11 +42,13 @@
     },
     {
       "key": "hubspot-warehouse-sync",
-      "path": "plugins/saas-packs/hubspot-pack/skills/hubspot-warehouse-sync"
+      "path": "plugins/saas-packs/hubspot-pack/skills/hubspot-warehouse-sync",
+      "maxOutputTokens": 32768
     },
     {
       "key": "sentry-data-handling",
-      "path": "plugins/saas-packs/sentry-pack/skills/sentry-data-handling"
+      "path": "plugins/saas-packs/sentry-pack/skills/sentry-data-handling",
+      "maxOutputTokens": 32768
     },
     {
       "key": "supabase-known-pitfalls",
@@ -71,7 +73,8 @@
     },
     {
       "key": "skill-creator",
-      "path": "plugins/skill-enhancers/skill-creator/skills/skill-creator"
+      "path": "plugins/skill-enhancers/skill-creator/skills/skill-creator",
+      "maxOutputTokens": 32768
     }
   ]
 }
