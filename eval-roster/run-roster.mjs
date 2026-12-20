@@ -504,9 +504,7 @@ function main() {
         row.specSha256,
         executionEnv,
       );
-      console.log(
-        `\n=== ${skill.key} (provider: ${provider}, output budget: ${executionEnv.JRIG_MAX_OUTPUT_TOKENS ?? "default"}) ===`,
-      );
+      console.log(`\n=== ${skill.key} (provider: ${provider}) ===`);
       const stdout = runEval(
         process.execPath,
         [
