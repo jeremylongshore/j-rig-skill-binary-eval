@@ -46,18 +46,38 @@ const CLI = join(repoRoot, "packages", "cli", "dist", "index.js");
 export const SKILL_TIMEOUT_MS = 20 * 60 * 1000;
 export const EVIDENCE_RESERVE_MINUTES = 20;
 
-/** Initial budget only: never replay an empty, already completed response. */
-export function executionEnvironment(provider, models, env = process.env) {
-  if (
+export const NIGHTLY_MINIMAX_OUTPUT_TOKENS = 16384;
+export const MAX_SKILL_OUTPUT_TOKENS = 131072;
+
+function nightlyMiniMaxDefaults(provider, models, env) {
+  return (
     provider === "minimax" &&
     models === "MiniMax-M3" &&
     !env.JRIG_MAX_OUTPUT_TOKENS &&
     !env.LLM_MODEL &&
     !env.LLM_BASE_URL
-  ) {
-    return { ...env, JRIG_MAX_OUTPUT_TOKENS: "16384" };
+  );
+}
+
+/** Initial budget only: never replay an empty, already completed response. */
+export function executionEnvironment(provider, models, env = process.env) {
+  if (nightlyMiniMaxDefaults(provider, models, env)) {
+    return { ...env, JRIG_MAX_OUTPUT_TOKENS: String(NIGHTLY_MINIMAX_OUTPUT_TOKENS) };
   }
   return { ...env };
+}
+
+/**
+ * A roster skill's reviewed `maxOutputTokens` replaces the nightly MiniMax-M3
+ * default for that skill only, and only where that default applies: an explicit
+ * token, model or gateway setting still wins, and other providers keep theirs.
+ */
+export function skillExecutionEnvironment(skill, provider, models, env = process.env) {
+  const base = executionEnvironment(provider, models, env);
+  if (skill.maxOutputTokens === undefined || !nightlyMiniMaxDefaults(provider, models, env)) {
+    return base;
+  }
+  return { ...base, JRIG_MAX_OUTPUT_TOKENS: String(skill.maxOutputTokens) };
 }
 
 function parseArgs(argv) {
@@ -196,6 +216,16 @@ export function loadRoster(path) {
       (typeof skill.sourceRef !== "string" || !/^[0-9a-f]{40}(?![\s\S])/.test(skill.sourceRef))
     ) {
       throw new Error("skill sourceRef must be a full commit SHA");
+    }
+    if (
+      skill.maxOutputTokens !== undefined &&
+      (!Number.isInteger(skill.maxOutputTokens) ||
+        skill.maxOutputTokens <= NIGHTLY_MINIMAX_OUTPUT_TOKENS ||
+        skill.maxOutputTokens > MAX_SKILL_OUTPUT_TOKENS)
+    ) {
+      throw new Error(
+        `skill maxOutputTokens must be an integer above ${NIGHTLY_MINIMAX_OUTPUT_TOKENS} and at most ${MAX_SKILL_OUTPUT_TOKENS}`,
+      );
     }
     if (
       skill.executionCapabilityProfile !== undefined ||
@@ -428,7 +458,6 @@ function main() {
     console.error(`run-roster: ${err instanceof Error ? err.message : String(err)}`);
     return 1;
   }
-  const executionEnv = executionEnvironment(effectiveProvider, models);
   mkdirSync(args.out, { recursive: true });
 
   const summary = [];
@@ -438,6 +467,7 @@ function main() {
     const skillDir = join(sources.get(skillsCommit), skill.path);
     const specPath = join(skillDir, "eval-spec.yaml");
     const statementsPath = join(args.out, `${skill.key}.statements.json`);
+    const executionEnv = skillExecutionEnvironment(skill, effectiveProvider, models);
     const resultPath = join(args.out, `${skill.key}.result.json`);
     const row = {
       key: skill.key,
@@ -474,7 +504,9 @@ function main() {
         row.specSha256,
         executionEnv,
       );
-      console.log(`\n=== ${skill.key} (provider: ${provider}) ===`);
+      console.log(
+        `\n=== ${skill.key} (provider: ${provider}, output budget: ${executionEnv.JRIG_MAX_OUTPUT_TOKENS ?? "default"}) ===`,
+      );
       const stdout = runEval(
         process.execPath,
         [
