@@ -40,8 +40,9 @@ on:
     inputs:
       emit_verified_rows:
         description: >-
-          Explicit migration trial: additionally publish exact-v1 signed row artifacts
-          after DNSSEC/CAA preflight; does not change legacy dashboard input.
+          Additionally publish exact-v1 signed row artifacts on this dispatch
+          (the scheduled Sunday run always does); does not change legacy
+          dashboard input.
         type: boolean
         required: false
         default: false
@@ -83,6 +84,23 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      # Signed exact-v1 rows are published on an explicit dispatch request and on
+      # the scheduled Sunday run. The weekly cadence keeps a fresh run inside the
+      # 14-day artifact retention for the audit-harness verifier (Mondays), so that
+      # check cannot run out of evidence without anyone dispatching by hand.
+      # Decided once, before the roster runs, so a long run cannot change its mind.
+      - name: Decide whether this run publishes signed rollout rows
+        id: verified-rows
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REQUESTED: ${{ inputs.emit_verified_rows || false }}
+        run: |
+          emit=false
+          if [ "$EVENT_NAME" = workflow_dispatch ] && [ "$REQUESTED" = true ]; then emit=true; fi
+          if [ "$EVENT_NAME" = schedule ] && [ "$(date -u +%u)" = 7 ]; then emit=true; fi
+          echo "emit=$emit" >> "$GITHUB_OUTPUT"
+          echo "Signed rollout rows this run: $emit"
 
       - name: Read pinned roster-source commit
         id: roster
@@ -171,11 +189,17 @@ jobs:
           node --experimental-strip-types ci/emit-evidence/emit-evidence.ts
           --roster build/roster --out build/evidence --ref "${GITHUB_REF}"
 
-      # Prepared migration only: schedules and ordinary dispatches retain the
-      # existing dashboard signing path. Enabling this publishes new log entries.
-      - name: Sign exact-v1 rollout rows (explicit migration trial)
+      # Additive: every run retains the existing dashboard signing path. This step
+      # publishes new transparency-log entries, so it runs only when the decision
+      # step above says so (explicit dispatch request, or the weekly Sunday run).
+      - name: Sign exact-v1 rollout rows (dispatch request or weekly schedule)
         id: sign-verified-rows
-        if: github.event_name == 'workflow_dispatch' && inputs.emit_verified_rows
+        if: steps.verified-rows.outputs.emit == 'true'
+        # On the schedule a failure here must not stop the dashboard signing path
+        # below. It is not hidden: the receipt step records the real outcome as
+        # `incomplete`, and the audit-harness verifier refuses that receipt. An
+        # explicit dispatch request still fails the job.
+        continue-on-error: ${{ github.event_name == 'schedule' }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -187,7 +211,7 @@ jobs:
           done
 
       - name: Record migration artifact provenance, including incomplete trials
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.emit_verified_rows
+        if: always() && steps.verified-rows.outputs.emit == 'true'
         env:
           SIGNING_OUTCOME: ${{ steps.sign-verified-rows.outcome }}
         run: |
@@ -224,7 +248,7 @@ jobs:
           PYTHON
 
       - name: Retain signed rollout rows and provenance
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.emit_verified_rows
+        if: always() && steps.verified-rows.outputs.emit == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: rollout-signed-rows-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}

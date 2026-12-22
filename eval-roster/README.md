@@ -60,6 +60,19 @@ Incomplete evaluations remain `error`; behavioral failures remain `fail`, and th
 existing signing and verification pipeline preserves both. A green Actions job
 alone is not evidence that all evaluations completed.
 
+## Signed rollout rows (weekly)
+
+Besides the dashboard signing path that every run keeps, the workflow publishes
+exact-v1 signed rollout rows (new transparency-log entries, retained 14 days as
+`rollout-signed-rows-<sha>-<run>-<attempt>`) on two occasions: a dispatch with
+`emit_verified_rows=true`, and the scheduled Sunday run. The decision is made once,
+before the roster runs. The audit-harness `verify-jrig-nightly` workflow verifies
+the newest such run every Monday; the weekly cadence keeps one inside the
+retention window so that check cannot run out of evidence. On the schedule, a
+failure of this signing step does not stop the dashboard path: the provenance
+receipt records `incomplete` and the verifier refuses it. Other scheduled runs
+publish no signed rows.
+
 ## Incident evidence and limits of inference
 
 Scheduled run [39196143557](https://github.com/jeremylongshore/j-rig-skill-binary-eval/actions/runs/39196143557)
