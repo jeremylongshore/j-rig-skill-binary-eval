@@ -43,12 +43,12 @@
     {
       "key": "hubspot-warehouse-sync",
       "path": "plugins/saas-packs/hubspot-pack/skills/hubspot-warehouse-sync",
-      "maxOutputTokens": 32768
+      "executionReasoningEffort": "none"
     },
     {
       "key": "sentry-data-handling",
       "path": "plugins/saas-packs/sentry-pack/skills/sentry-data-handling",
-      "maxOutputTokens": 32768
+      "executionReasoningEffort": "none"
     },
     {
       "key": "supabase-known-pitfalls",

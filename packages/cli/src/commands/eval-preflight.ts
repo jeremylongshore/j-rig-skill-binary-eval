@@ -1,7 +1,10 @@
 import type { ReasoningEffort } from "@j-rig/core";
 import type { SkillEvalSpec } from "../lib/loaders.js";
 import type { EvalOptions } from "./eval.js";
-import { resolveOpenAICompatConfig } from "../providers/openai-compatible.js";
+import {
+  MINIMAX_REASONING_EFFORT_MESSAGE,
+  resolveOpenAICompatConfig,
+} from "../providers/openai-compatible.js";
 import { mergeBudgetLimits, type EvalBudgetLimits } from "../providers/budget.js";
 
 export function positiveNumber(
@@ -46,15 +49,17 @@ export function resolveExecutionParameters(
       throw new Error("--execution-reasoning-effort must be none, low, medium, high, or max");
     }
     const want = opts.provider?.trim().toLowerCase();
-    if (
-      opts.functional === false ||
-      want === "stub" ||
-      want === "anthropic" ||
-      !resolveOpenAICompatConfig(env, want)
-    ) {
+    const config =
+      opts.functional === false || want === "stub" || want === "anthropic"
+        ? null
+        : resolveOpenAICompatConfig(env, want);
+    if (!config) {
       throw new Error(
         "--execution-reasoning-effort requires real OpenAI-compatible functional execution",
       );
+    }
+    if (config.name === "minimax" && opts.executionReasoningEffort !== "none") {
+      throw new Error(MINIMAX_REASONING_EFFORT_MESSAGE);
     }
     return {
       reasoning_effort: opts.executionReasoningEffort as ReasoningEffort,

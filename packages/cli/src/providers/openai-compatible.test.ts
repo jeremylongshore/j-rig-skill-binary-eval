@@ -11,6 +11,8 @@ import {
   resolveOpenAICompatConfig,
   PROVIDER_PRESETS,
   stripThinkBlock,
+  reasoningWireFields,
+  MINIMAX_REASONING_EFFORT_MESSAGE,
 } from "./openai-compatible.js";
 import type { Transport, TransportRequest, TransportResponse } from "./transport.js";
 
@@ -965,4 +967,53 @@ describe("execution reasoning effort", () => {
       expect(lastRequest()!.body).not.toHaveProperty("reasoning_effort");
     },
   );
+
+  it("turns none into MiniMax's thinking switch and never sends the ignored field", async () => {
+    const { transport, lastRequest } = fakeTransport(textResponse("answer"));
+    const provider = new RealOpenAICompatProvider({
+      apiKey: KEY,
+      baseUrl: BASE,
+      name: "minimax",
+      transport,
+    });
+    await new OpenAICompatExecutionProvider("MiniMax-M3", provider, "none").execute("prompt", {
+      skill_body: "original skill",
+    });
+    const body = lastRequest()!.body as Record<string, unknown>;
+    expect(body.thinking).toEqual({ type: "disabled" });
+    expect(body).not.toHaveProperty("reasoning_effort");
+    await new OpenAICompatExecutionProvider("MiniMax-M3", provider).execute("prompt", {
+      skill_body: "original skill",
+    });
+    expect(lastRequest()!.body).not.toHaveProperty("thinking");
+    await new OpenAICompatJudgeProvider("MiniMax-M3", provider).judge("c", "p", "o");
+    expect(lastRequest()!.body).not.toHaveProperty("thinking");
+  });
+
+  it.each(["low", "medium", "high", "max"] as const)(
+    "refuses %s on MiniMax before any request is sent",
+    async (effort) => {
+      const { transport, lastRequest } = fakeTransport(textResponse("answer"));
+      const provider = new RealOpenAICompatProvider({
+        apiKey: KEY,
+        baseUrl: BASE,
+        name: "minimax",
+        transport,
+      });
+      await expect(
+        new OpenAICompatExecutionProvider("MiniMax-M3", provider, effort).execute("prompt", {
+          skill_body: "original skill",
+        }),
+      ).rejects.toThrow(/MiniMax honors only two thinking modes/);
+      expect(lastRequest()).toBeUndefined();
+    },
+  );
+
+  it("maps efforts per provider in one place", () => {
+    expect(reasoningWireFields("deepseek", undefined)).toEqual({});
+    expect(reasoningWireFields("minimax", undefined)).toEqual({});
+    expect(reasoningWireFields("deepseek", "none")).toEqual({ reasoning_effort: "none" });
+    expect(reasoningWireFields("minimax", "none")).toEqual({ thinking: { type: "disabled" } });
+    expect(() => reasoningWireFields("minimax", "high")).toThrow(MINIMAX_REASONING_EFFORT_MESSAGE);
+  });
 });

@@ -93,6 +93,24 @@ describe("eval preflight", () => {
       resolveExecutionParameters({ ...options, executionReasoningEffort: "high" }, env),
     ).toThrow("--execution-reasoning-effort requires real OpenAI-compatible functional execution");
   });
+  it("accepts none on MiniMax, the one explicit mode it honors", () => {
+    const minimax = { MINIMAX_API_KEY: "synthetic-minimax-key" };
+    expect(
+      resolveExecutionParameters(
+        { executionReasoningEffort: "none", provider: "minimax" },
+        minimax,
+      ),
+    ).toEqual({ reasoning_effort: "none" });
+  });
+  it.each(["low", "medium", "high", "max"])(
+    "refuses %s on MiniMax, which would ignore it",
+    (executionReasoningEffort) => {
+      const minimax = { MINIMAX_API_KEY: "synthetic-minimax-key" };
+      expect(() =>
+        resolveExecutionParameters({ executionReasoningEffort, provider: "minimax" }, minimax),
+      ).toThrow(/MiniMax honors only two thinking modes/);
+    },
+  );
   it("validates reasoning spelling before provider compatibility", () => {
     expect(() =>
       resolveExecutionParameters({ executionReasoningEffort: "HIGH", provider: "stub" }, {}),

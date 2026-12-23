@@ -47,15 +47,23 @@ judge sampling, model identity, thinking mode, corpus, criteria, or promotion
 gates. A completed response that exhausted its budget is still an infrastructure
 error and is never automatically replayed.
 
-A roster skill may carry a reviewed `maxOutputTokens` (an integer above 16,384
-and at most 131,072) that replaces that default for that skill only, under the
-same conditions: explicit token, model or gateway settings still win and other
-providers are untouched. Since
-2026-12-20 `hubspot-warehouse-sync`, `sentry-data-handling` and `skill-creator`
-run at 32,768: MiniMax-M3's reasoning used the whole 16,384 budget on one of
-their cases before emitting any answer, so those skills were recorded `error`
-every night (j-rig#526). `audit-tests` keeps 16,384, the budget its reviewed
-calibration was collected at.
+A roster skill may carry two reviewed execution settings. Both apply to that
+skill only, and only on the roster's own provider and model: a model or gateway
+override turns them off, and other providers are untouched.
+
+- `maxOutputTokens` (an integer above 16,384 and at most 131,072) replaces the
+  default budget; an explicit `JRIG_MAX_OUTPUT_TOKENS` still wins. `skill-creator`
+  runs at 32,768 since 2026-12-20: one of its answers needs about 22,700 tokens.
+- `executionReasoningEffort` is passed as `--execution-reasoning-effort`, which
+  binds the value into the signed evidence. `hubspot-warehouse-sync` and
+  `sentry-data-handling` run with `none` since 2026-12-22. On their first case
+  MiniMax-M3 drafts the whole answer inside its hidden reasoning and spends the
+  entire budget there, at 16,384 and at 32,768 alike, so a larger budget cannot
+  help (j-rig#526). With thinking off the same cases finish in about 8,400 and
+  4,300 tokens. On MiniMax `none` is sent as `thinking: {"type": "disabled"}`,
+  the only reasoning control that endpoint honors.
+
+`audit-tests` keeps the defaults its reviewed calibration was collected at.
 Incomplete evaluations remain `error`; behavioral failures remain `fail`, and the
 existing signing and verification pipeline preserves both. A green Actions job
 alone is not evidence that all evaluations completed.

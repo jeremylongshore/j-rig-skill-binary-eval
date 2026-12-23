@@ -20,6 +20,12 @@
 
 ### Fixed
 
+- `--execution-reasoning-effort none` now takes effect on MiniMax. That
+  endpoint ignores `reasoning_effort`, so the value was recorded in evidence
+  without being applied; it is now sent as `thinking: {"type": "disabled"}`.
+  `low`, `medium`, `high` and `max` are refused on MiniMax before any file or
+  provider is touched, because MiniMax has no such modes. Other providers are
+  unchanged. See #526.
 - **Fault causes are no longer masked by the budget** (bd_000-projects-g0ziy.8.3).
   Under `--max-usd`/`--max-tokens`, an HTTP 402, a 5xx, a timeout or an oversize
   response used to surface only as `max_usd … cannot be enforced`. The first
