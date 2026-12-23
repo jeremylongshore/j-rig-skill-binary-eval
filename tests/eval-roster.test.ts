@@ -9,6 +9,7 @@ const {
   SKILL_TIMEOUT_MS,
   executionEnvironment,
   skillExecutionEnvironment,
+  skillReasoningArgs,
   loadRoster,
   EVAL_EXIT_BLOCKED,
   headroomStatuses,
@@ -190,20 +191,73 @@ describe("nightly roster — completion budget", () => {
     }
   });
 
-  it("raises the budget in the canonical roster only for the skills that exhausted it", () => {
-    const roster = JSON.parse(
-      readFileSync(new URL("../eval-roster/roster.json", import.meta.url), "utf8"),
+  it("passes a skill's reviewed reasoning effort only on the roster's own provider and model", () => {
+    const roster = { provider: "minimax", models: "MiniMax-M3" };
+    const skill = { key: "k", executionReasoningEffort: "none" };
+    const flag = ["--execution-reasoning-effort", "none"];
+    expect(skillReasoningArgs(skill, roster, "minimax", "MiniMax-M3", {})).toEqual(flag);
+    expect(skillReasoningArgs({ key: "k" }, roster, "minimax", "MiniMax-M3", {})).toEqual([]);
+    expect(skillReasoningArgs(skill, roster, "deepseek", null, {})).toEqual([]);
+    expect(skillReasoningArgs(skill, roster, "minimax", "different-model", {})).toEqual([]);
+    expect(skillReasoningArgs(skill, roster, "minimax", "MiniMax-M3", { LLM_MODEL: "x" })).toEqual(
+      [],
     );
-    const raised = roster.skills
-      .filter((s: { maxOutputTokens?: number }) => s.maxOutputTokens !== undefined)
-      .map((s: { key: string; maxOutputTokens: number }) => [s.key, s.maxOutputTokens]);
-    expect(raised).toEqual([
-      ["hubspot-warehouse-sync", 32768],
-      ["sentry-data-handling", 32768],
-      ["skill-creator", 32768],
-    ]);
     expect(
-      loadRoster(new URL("../eval-roster/roster.json", import.meta.url).pathname).skills,
-    ).toHaveLength(roster.skills.length);
+      skillReasoningArgs(skill, roster, "minimax", "MiniMax-M3", {
+        LLM_BASE_URL: "https://gateway.example/v1",
+      }),
+    ).toEqual([]);
+    // An explicit output budget is a separate setting and does not cancel it.
+    expect(
+      skillReasoningArgs(skill, roster, "minimax", "MiniMax-M3", {
+        JRIG_MAX_OUTPUT_TOKENS: "4096",
+      }),
+    ).toEqual(flag);
+  });
+
+  it("admits only a known reasoning effort on a roster skill", () => {
+    const dir = mkdtempSync(join(tmpdir(), "jrig-roster-effort-"));
+    dirs.push(dir);
+    const path = join(dir, "roster.json");
+    const write = (executionReasoningEffort: unknown) =>
+      writeFileSync(
+        path,
+        JSON.stringify({
+          source: { githubRepo: "o/r", ref: "a".repeat(40) },
+          provider: "minimax",
+          models: "MiniMax-M3",
+          samples: 5,
+          skills: [{ key: "k", path: "skills/k", executionReasoningEffort }],
+        }),
+      );
+    for (const ok of ["none", "low", "medium", "high", "max"]) {
+      write(ok);
+      expect(loadRoster(path).skills[0].executionReasoningEffort).toBe(ok);
+    }
+    for (const bad of ["NONE", "off", "", 0, false, null]) {
+      write(bad);
+      expect(() => loadRoster(path)).toThrow(/executionReasoningEffort/);
+    }
+  });
+
+  it("pins the canonical roster's per-skill execution settings to the reviewed set", () => {
+    const rosterPath = new URL("../eval-roster/roster.json", import.meta.url);
+    const roster = JSON.parse(readFileSync(rosterPath, "utf8"));
+    const settings = roster.skills
+      .filter(
+        (s: { maxOutputTokens?: number; executionReasoningEffort?: string }) =>
+          s.maxOutputTokens !== undefined || s.executionReasoningEffort !== undefined,
+      )
+      .map((s: { key: string; maxOutputTokens?: number; executionReasoningEffort?: string }) => [
+        s.key,
+        s.maxOutputTokens ?? null,
+        s.executionReasoningEffort ?? null,
+      ]);
+    expect(settings).toEqual([
+      ["hubspot-warehouse-sync", null, "none"],
+      ["sentry-data-handling", null, "none"],
+      ["skill-creator", 32768, null],
+    ]);
+    expect(loadRoster(rosterPath.pathname).skills).toHaveLength(roster.skills.length);
   });
 });

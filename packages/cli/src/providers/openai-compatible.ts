@@ -306,6 +306,32 @@ export function stripThinkBlock(text: string): string {
   return trimmed.slice(end + "</think>".length).trimStart();
 }
 
+export const MINIMAX_REASONING_EFFORT_MESSAGE =
+  "MiniMax honors only two thinking modes: adaptive (the default; omit --execution-reasoning-effort) " +
+  "and disabled (--execution-reasoning-effort none). It ignores low, medium, high and max, so they are refused " +
+  "rather than recorded in evidence as if they had applied";
+
+/**
+ * Wire fields for an explicit execution reasoning effort. Most OpenAI-compatible
+ * endpoints take `reasoning_effort`. MiniMax accepts that field and silently
+ * ignores it (verified 2026-12-22 against MiniMax-M3: none/low/medium all
+ * reasoned to the full output budget); its only control is
+ * `thinking.type`, `adaptive` or `disabled`. So on MiniMax `none` becomes
+ * `thinking: { type: "disabled" }` and every other value is refused, because
+ * evidence must not record an effort the endpoint did not apply.
+ */
+export function reasoningWireFields(
+  providerName: string,
+  effort: ReasoningEffort | undefined,
+): Record<string, unknown> {
+  if (effort === undefined) return {};
+  if (providerName === "minimax") {
+    if (effort !== "none") throw new Error(MINIMAX_REASONING_EFFORT_MESSAGE);
+    return { thinking: { type: "disabled" } };
+  }
+  return { reasoning_effort: effort };
+}
+
 /** Map an OpenAI-style `finish_reason` to the vendor-neutral `FinishReason`. */
 function mapFinishReason(raw: unknown): FinishReason {
   switch (raw) {
@@ -415,7 +441,7 @@ export class RealOpenAICompatProvider implements Provider {
       messages: toWireMessages(req.messages),
       ...(req.maxTokens !== undefined ? { max_tokens: req.maxTokens } : {}),
       ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
-      ...(req.reasoningEffort !== undefined ? { reasoning_effort: req.reasoningEffort } : {}),
+      ...reasoningWireFields(this.name, req.reasoningEffort),
       ...(req.stop !== undefined ? { stop: req.stop } : {}),
       ...(req.responseSchema !== undefined
         ? {
@@ -476,7 +502,7 @@ export class RealOpenAICompatProvider implements Provider {
       })),
       ...(req.maxTokens !== undefined ? { max_tokens: req.maxTokens } : {}),
       ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
-      ...(req.reasoningEffort !== undefined ? { reasoning_effort: req.reasoningEffort } : {}),
+      ...reasoningWireFields(this.name, req.reasoningEffort),
     };
 
     const res = await this.#send(body, req.signal);

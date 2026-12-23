@@ -80,6 +80,25 @@ export function skillExecutionEnvironment(skill, provider, models, env = process
   return { ...base, JRIG_MAX_OUTPUT_TOKENS: String(skill.maxOutputTokens) };
 }
 
+/**
+ * A roster skill's reviewed `executionReasoningEffort` becomes the CLI's
+ * `--execution-reasoning-effort`, which binds the value into the signed
+ * evidence. It is a statement about the roster's own provider and model, so it
+ * applies only when the run uses exactly those and no gateway or model override.
+ */
+export function skillReasoningArgs(skill, roster, provider, models, env = process.env) {
+  if (
+    skill.executionReasoningEffort === undefined ||
+    provider !== roster.provider.trim().toLowerCase() ||
+    models !== (roster.models ?? null) ||
+    env.LLM_MODEL ||
+    env.LLM_BASE_URL
+  ) {
+    return [];
+  }
+  return ["--execution-reasoning-effort", skill.executionReasoningEffort];
+}
+
 function parseArgs(argv) {
   const args = {
     src: "",
@@ -226,6 +245,12 @@ export function loadRoster(path) {
       throw new Error(
         `skill maxOutputTokens must be an integer above ${NIGHTLY_MINIMAX_OUTPUT_TOKENS} and at most ${MAX_SKILL_OUTPUT_TOKENS}`,
       );
+    }
+    if (
+      skill.executionReasoningEffort !== undefined &&
+      !["none", "low", "medium", "high", "max"].includes(skill.executionReasoningEffort)
+    ) {
+      throw new Error("skill executionReasoningEffort must be none, low, medium, high, or max");
     }
     if (
       skill.executionCapabilityProfile !== undefined ||
@@ -518,6 +543,7 @@ function main() {
           "--samples",
           String(roster.samples),
           ...(models ? ["--models", models] : []),
+          ...skillReasoningArgs(skill, roster, effectiveProvider, models),
           ...(baseline.args ?? []),
           "--run-self-test",
           // Unreviewed `scaffold-spec --draft` output must never gate a nightly.
