@@ -441,3 +441,43 @@ describe("explicit roster selection without provider execution", () => {
     expect(existsSync(join(root, "output"))).toBe(false);
   });
 });
+
+// The pure helper is unit-tested; this proves the runner really hands its
+// result to the CLI, and withholds it when the run is not the roster's own.
+describe("nightly roster — reviewed reasoning effort reaches the CLI", () => {
+  function effortFixture() {
+    const root = fixture();
+    const config = roster("default-brain", sourceRef(root));
+    Object.assign(config.skills[0]!, { executionReasoningEffort: "none" });
+    writeFileSync(join(root, "eval-roster/roster.json"), JSON.stringify(config));
+    return root;
+  }
+  const args = (root: string): string[] =>
+    JSON.parse(readFileSync(join(root, "output/default-brain.result.json"), "utf8")).args;
+
+  it("passes the flag and value on the roster's own provider and model", () => {
+    const root = effortFixture();
+    expect(invoke(root).status).toBe(0);
+    const argv = args(root);
+    const at = argv.indexOf("--execution-reasoning-effort");
+    expect(at).toBeGreaterThan(-1);
+    expect(argv[at + 1]).toBe("none");
+  });
+
+  it("omits the flag for a skill with no reviewed setting", () => {
+    const root = fixture();
+    expect(invoke(root).status).toBe(0);
+    expect(args(root)).not.toContain("--execution-reasoning-effort");
+  });
+
+  it.each([
+    ["another provider", ["--provider", "other"], {}],
+    ["another model", ["--models", "other"], {}],
+    ["a model override in the environment", [], { LLM_MODEL: "other" }],
+    ["a gateway override in the environment", [], { LLM_BASE_URL: "https://gateway.example/v1" }],
+  ])("omits the flag for %s", (_label, extra, env) => {
+    const root = effortFixture();
+    expect(invoke(root, extra as string[], env as Record<string, string>).status).toBe(0);
+    expect(args(root)).not.toContain("--execution-reasoning-effort");
+  });
+});

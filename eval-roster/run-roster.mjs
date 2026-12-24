@@ -254,6 +254,19 @@ export function loadRoster(path) {
     ) {
       throw new Error("skill executionReasoningEffort must be none, low, medium, high, or max");
     }
+    // The CLI refuses every effort but `none` on MiniMax, which ignores the
+    // others. Refuse the roster here too, so the mistake is a load error and
+    // not a nightly `error` row for that skill.
+    if (
+      skill.executionReasoningEffort !== undefined &&
+      skill.executionReasoningEffort !== "none" &&
+      typeof roster.provider === "string" &&
+      roster.provider.trim().toLowerCase() === "minimax"
+    ) {
+      throw new Error(
+        "skill executionReasoningEffort must be none on the minimax provider, which ignores low, medium, high and max",
+      );
+    }
     if (
       skill.executionCapabilityProfile !== undefined ||
       skill.executionCapabilityProfileSha256 !== undefined

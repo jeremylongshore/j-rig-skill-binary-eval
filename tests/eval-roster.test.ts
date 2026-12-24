@@ -220,13 +220,13 @@ describe("nightly roster — completion budget", () => {
     const dir = mkdtempSync(join(tmpdir(), "jrig-roster-effort-"));
     dirs.push(dir);
     const path = join(dir, "roster.json");
-    const write = (executionReasoningEffort: unknown) =>
+    const write = (executionReasoningEffort: unknown, provider = "deepseek") =>
       writeFileSync(
         path,
         JSON.stringify({
           source: { githubRepo: "o/r", ref: "a".repeat(40) },
-          provider: "minimax",
-          models: "MiniMax-M3",
+          provider,
+          models: "some-model",
           samples: 5,
           skills: [{ key: "k", path: "skills/k", executionReasoningEffort }],
         }),
@@ -238,6 +238,33 @@ describe("nightly roster — completion budget", () => {
     for (const bad of ["NONE", "off", "", 0, false, null]) {
       write(bad);
       expect(() => loadRoster(path)).toThrow(/executionReasoningEffort/);
+    }
+  });
+
+  // The CLI refuses these for MiniMax; without this the mistake surfaced only
+  // as a nightly `error` row for the one skill.
+  it("admits only none on a MiniMax roster, the one explicit mode that endpoint honors", () => {
+    const dir = mkdtempSync(join(tmpdir(), "jrig-roster-effort-minimax-"));
+    dirs.push(dir);
+    const path = join(dir, "roster.json");
+    const write = (executionReasoningEffort: string, provider: string) =>
+      writeFileSync(
+        path,
+        JSON.stringify({
+          source: { githubRepo: "o/r", ref: "a".repeat(40) },
+          provider,
+          models: "MiniMax-M3",
+          samples: 5,
+          skills: [{ key: "k", path: "skills/k", executionReasoningEffort }],
+        }),
+      );
+    for (const provider of ["minimax", " MiniMax "]) {
+      write("none", provider);
+      expect(loadRoster(path).skills[0].executionReasoningEffort).toBe("none");
+      for (const ignored of ["low", "medium", "high", "max"]) {
+        write(ignored, provider);
+        expect(() => loadRoster(path)).toThrow(/must be none on the minimax provider/);
+      }
     }
   });
 

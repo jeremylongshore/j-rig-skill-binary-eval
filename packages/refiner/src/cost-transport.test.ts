@@ -69,6 +69,40 @@ it("durably reserves before I/O and settles before response parsing", async () =
   await createCostTransport(inner, ledger, context)(request());
   expect(ledger.snapshot().total).toMatchObject({ pendingCalls: 0, knownMicros: 12 });
 });
+// MiniMax's reasoning switch is how `--execution-reasoning-effort none` reaches
+// that endpoint. Governed cost mode must admit it, and only in its two forms.
+it.each([{ type: "disabled" }, { type: "adaptive" }])(
+  "admits the MiniMax thinking switch %o and reserves as usual",
+  async (thinking) => {
+    const ledger = setup();
+    const inner = vi.fn(async () => ({
+      status: 200,
+      json: { model: "test", choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 } },
+    }));
+    const base = request();
+    await createCostTransport(inner, ledger, context)({ body: { ...base.body, thinking } });
+    expect(inner).toHaveBeenCalledTimes(1);
+    expect(inner.mock.calls[0]).toEqual([{ body: { ...base.body, thinking } }]);
+    expect(ledger.snapshot().total).toMatchObject({ pendingCalls: 0, knownMicros: 12 });
+  },
+);
+it.each([
+  { type: "enabled" },
+  { type: "disabled", budget_tokens: 1 },
+  {},
+  "disabled",
+  null,
+  [{ type: "disabled" }],
+])("refuses an unreviewed thinking value %o before any wire call", async (thinking) => {
+  const ledger = setup();
+  const inner = vi.fn();
+  const base = request();
+  await expect(
+    createCostTransport(inner, ledger, context)({ body: { ...base.body, thinking } }),
+  ).rejects.toThrow(/bounded non-streaming text requests/);
+  expect(inner).not.toHaveBeenCalled();
+  expect(ledger.snapshot().total).toMatchObject({ pendingCalls: 0 });
+});
 it("does not let an outer retry spend after an unmeasured failure", async () => {
   const ledger = setup();
   const inner = vi.fn(async () => ({ status: 429, json: { error: "busy" } }));

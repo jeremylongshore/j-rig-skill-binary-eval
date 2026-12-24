@@ -311,6 +311,28 @@ export const MINIMAX_REASONING_EFFORT_MESSAGE =
   "and disabled (--execution-reasoning-effort none). It ignores low, medium, high and max, so they are refused " +
   "rather than recorded in evidence as if they had applied";
 
+/** MiniMax's own API domains (international, and the mainland mirror). */
+const MINIMAX_API_DOMAINS = ["minimax.io", "minimaxi.com"];
+
+/**
+ * Whether a config speaks MiniMax's request dialect. True for the `minimax`
+ * preset, compared without case because `LLM_PROVIDER` is free text, and for
+ * any config whose base URL is one of MiniMax's own API hosts, which is how the
+ * generic `LLM_BASE_URL` triple reaches it. A third-party gateway that serves a
+ * MiniMax model under another name is not recognised: nothing here can tell
+ * which reasoning control such a gateway honours.
+ */
+export function isMiniMaxEndpoint(target: { name: string; baseUrl: string }): boolean {
+  if (target.name.trim().toLowerCase() === "minimax") return true;
+  let host: string;
+  try {
+    host = new URL(target.baseUrl).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return MINIMAX_API_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`));
+}
+
 /**
  * Wire fields for an explicit execution reasoning effort. Most OpenAI-compatible
  * endpoints take `reasoning_effort`. MiniMax accepts that field and silently
@@ -321,11 +343,11 @@ export const MINIMAX_REASONING_EFFORT_MESSAGE =
  * evidence must not record an effort the endpoint did not apply.
  */
 export function reasoningWireFields(
-  providerName: string,
+  target: { name: string; baseUrl: string },
   effort: ReasoningEffort | undefined,
 ): Record<string, unknown> {
   if (effort === undefined) return {};
-  if (providerName === "minimax") {
+  if (isMiniMaxEndpoint(target)) {
     if (effort !== "none") throw new Error(MINIMAX_REASONING_EFFORT_MESSAGE);
     return { thinking: { type: "disabled" } };
   }
@@ -441,7 +463,7 @@ export class RealOpenAICompatProvider implements Provider {
       messages: toWireMessages(req.messages),
       ...(req.maxTokens !== undefined ? { max_tokens: req.maxTokens } : {}),
       ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
-      ...reasoningWireFields(this.name, req.reasoningEffort),
+      ...reasoningWireFields({ name: this.name, baseUrl: this.#baseUrl }, req.reasoningEffort),
       ...(req.stop !== undefined ? { stop: req.stop } : {}),
       ...(req.responseSchema !== undefined
         ? {
@@ -502,7 +524,7 @@ export class RealOpenAICompatProvider implements Provider {
       })),
       ...(req.maxTokens !== undefined ? { max_tokens: req.maxTokens } : {}),
       ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
-      ...reasoningWireFields(this.name, req.reasoningEffort),
+      ...reasoningWireFields({ name: this.name, baseUrl: this.#baseUrl }, req.reasoningEffort),
     };
 
     const res = await this.#send(body, req.signal);

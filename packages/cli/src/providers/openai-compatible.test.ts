@@ -11,6 +11,7 @@ import {
   resolveOpenAICompatConfig,
   PROVIDER_PRESETS,
   stripThinkBlock,
+  isMiniMaxEndpoint,
   reasoningWireFields,
   MINIMAX_REASONING_EFFORT_MESSAGE,
 } from "./openai-compatible.js";
@@ -1010,10 +1011,59 @@ describe("execution reasoning effort", () => {
   );
 
   it("maps efforts per provider in one place", () => {
-    expect(reasoningWireFields("deepseek", undefined)).toEqual({});
-    expect(reasoningWireFields("minimax", undefined)).toEqual({});
-    expect(reasoningWireFields("deepseek", "none")).toEqual({ reasoning_effort: "none" });
-    expect(reasoningWireFields("minimax", "none")).toEqual({ thinking: { type: "disabled" } });
-    expect(() => reasoningWireFields("minimax", "high")).toThrow(MINIMAX_REASONING_EFFORT_MESSAGE);
+    const deepseek = { name: "deepseek", baseUrl: "https://api.deepseek.com" };
+    const minimax = { name: "minimax", baseUrl: "https://api.minimax.io/v1" };
+    expect(reasoningWireFields(deepseek, undefined)).toEqual({});
+    expect(reasoningWireFields(minimax, undefined)).toEqual({});
+    expect(reasoningWireFields(deepseek, "none")).toEqual({ reasoning_effort: "none" });
+    expect(reasoningWireFields(minimax, "none")).toEqual({ thinking: { type: "disabled" } });
+    expect(() => reasoningWireFields(minimax, "high")).toThrow(MINIMAX_REASONING_EFFORT_MESSAGE);
+  });
+
+  // MiniMax reached through the generic LLM_* triple carries whatever name
+  // LLM_PROVIDER holds (free text, default `openai-compatible`). It still
+  // ignores `reasoning_effort`, so it must get the same dialect and refusals.
+  it.each([
+    ["the default generic name", "openai-compatible", "https://api.minimax.io/v1"],
+    ["a custom name", "my-gateway", "https://api.minimax.io/v1/"],
+    ["the mainland host", "openai-compatible", "https://api.minimaxi.com/v1"],
+    ["an upper-case host", "openai-compatible", "https://API.MiniMax.io/v1"],
+    ["a differently cased preset name", "MiniMax", "http://127.0.0.1:8080/v1"],
+    ["a padded preset name", " minimax ", "not a url"],
+  ])("recognises MiniMax by %s", (_label, name, baseUrl) => {
+    expect(isMiniMaxEndpoint({ name, baseUrl })).toBe(true);
+    expect(reasoningWireFields({ name, baseUrl }, "none")).toEqual({
+      thinking: { type: "disabled" },
+    });
+    expect(() => reasoningWireFields({ name, baseUrl }, "low")).toThrow(
+      MINIMAX_REASONING_EFFORT_MESSAGE,
+    );
+  });
+
+  it.each([
+    ["another vendor", "deepseek", "https://api.deepseek.com"],
+    ["a look-alike host", "openai-compatible", "https://api.notminimax.io/v1"],
+    ["a host that only contains the domain", "openai-compatible", "https://minimax.io.example/v1"],
+    ["the domain in the path", "openai-compatible", "https://gateway.example/minimax.io/v1"],
+    ["an unparseable URL", "openai-compatible", "not a url"],
+  ])("does not treat %s as MiniMax", (_label, name, baseUrl) => {
+    expect(isMiniMaxEndpoint({ name, baseUrl })).toBe(false);
+    expect(reasoningWireFields({ name, baseUrl }, "low")).toEqual({ reasoning_effort: "low" });
+  });
+
+  it("sends the thinking switch on the generic path to a MiniMax host", async () => {
+    const { transport, lastRequest } = fakeTransport(textResponse("answer"));
+    const provider = new RealOpenAICompatProvider({
+      apiKey: KEY,
+      baseUrl: "https://api.minimax.io/v1",
+      name: "openai-compatible",
+      transport,
+    });
+    await new OpenAICompatExecutionProvider("MiniMax-M3", provider, "none").execute("prompt", {
+      skill_body: "original skill",
+    });
+    const body = lastRequest()!.body as Record<string, unknown>;
+    expect(body.thinking).toEqual({ type: "disabled" });
+    expect(body).not.toHaveProperty("reasoning_effort");
   });
 });
