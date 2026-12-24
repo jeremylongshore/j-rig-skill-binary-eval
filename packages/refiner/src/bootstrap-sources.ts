@@ -28,6 +28,29 @@ function identity(value: Record<string, unknown>, doc: SkillDoc): void {
     throw new Error("bootstrap source: foreign skill identity");
 }
 
+/** A source case a review may label. A truncated one is known but never harvested. */
+interface SourceCase {
+  prompt: string;
+  runId?: number;
+  model?: string;
+  truncated?: true;
+}
+
+/**
+ * Whether a retained rollout outcome was cut off at the output-token limit
+ * (`status: "truncated"`, written by `j-rig eval --rollout-file`). Any other
+ * outcome must be a plain completed one: a missing output, another status, or a
+ * `completed` outcome that still carries `output_token_limit` is refused.
+ */
+function isTruncatedOutcome(outcome: Record<string, unknown>): boolean {
+  if (typeof outcome.output !== "string")
+    throw new Error("bootstrap source: incomplete rollout outcome");
+  if (outcome.status === "truncated") return true;
+  if (outcome.status !== "completed" || outcome.output_token_limit !== undefined)
+    throw new Error("bootstrap source: incomplete rollout outcome");
+  return false;
+}
+
 /** Review labels are explicit caller attestations, never inferred from observed output. */
 export function bootstrapReviewedSource(
   doc: SkillDoc,
@@ -53,8 +76,8 @@ export function bootstrapReviewedSource(
   const now = Date.parse(opts.now);
   if (!Number.isFinite(now) || !Number.isFinite(reviewedAt) || reviewedAt > now)
     throw new Error("bootstrap source: invalid review time");
-  const candidates = new Map<string, { prompt: string; runId?: number; model?: string }>();
-  const add = (id: string, candidate: { prompt: string; runId?: number; model?: string }) => {
+  const candidates = new Map<string, SourceCase>();
+  const add = (id: string, candidate: SourceCase) => {
     if (candidates.has(id)) throw new Error("bootstrap source: duplicate source item");
     candidates.set(id, candidate);
   };
@@ -87,9 +110,16 @@ export function bootstrapReviewedSource(
       const model = text(run.model);
       for (const rawOutcome of array(run.outcomes)) {
         const outcome = object(rawOutcome);
-        if (outcome.status !== "completed" || typeof outcome.output !== "string")
-          throw new Error("bootstrap source: incomplete rollout outcome");
-        add(`run-${runId}:${text(outcome.id)}`, { prompt: text(outcome.prompt), runId, model });
+        // The run completed, but an answer that stopped at the output-token
+        // limit is not a complete one. It keeps its place among the source
+        // cases so the run's other cases stay usable; labelling it is refused.
+        const truncated = isTruncatedOutcome(outcome) ? { truncated: true as const } : {};
+        add(`run-${runId}:${text(outcome.id)}`, {
+          prompt: text(outcome.prompt),
+          runId,
+          model,
+          ...truncated,
+        });
       }
     }
   }
@@ -98,6 +128,11 @@ export function bootstrapReviewedSource(
     const label = object(raw);
     const id = text(label.id);
     const candidate = candidates.get(id);
+    if (candidate?.truncated)
+      throw new Error(
+        `bootstrap source: reviewed item ${id} is a truncated rollout outcome ` +
+          "(the model stopped at its output-token limit) and cannot be harvested",
+      );
     if (!candidate || seen.has(id))
       throw new Error("bootstrap source: unknown or duplicate reviewed item");
     if (label.adversarial !== undefined && typeof label.adversarial !== "boolean")

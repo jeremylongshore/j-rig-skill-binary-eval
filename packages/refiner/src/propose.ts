@@ -41,7 +41,7 @@ import type {
   RefinerStrategy,
 } from "@intentsolutions/refiner-core";
 import type { EditProposal } from "@intentsolutions/refiner-core";
-import type { ResolvedProvider } from "./providers.js";
+import { PROVIDER_REGISTRY, type ResolvedProvider } from "./providers.js";
 import { readCompletionMeasurement, type MeasuredCompletion } from "./completion-usage.js";
 
 /** Tiers a propose() pass may run on (Anthropic path). `opus` is intentionally absent (AC-5). */
@@ -236,13 +236,19 @@ export interface CompletionTransport {
   }): Promise<{ status: number; json: unknown }>;
 }
 
-const DEFAULT_MESSAGES_URL = "https://api.anthropic.com/v1/messages";
+/** The registry's default Messages endpoint: one literal, defined in providers.ts. */
+const DEFAULT_MESSAGES_URL = PROVIDER_REGISTRY.anthropic.baseUrl;
 const ANTHROPIC_VERSION = "2023-06-01";
 
 export interface AnthropicCompletionClientOptions {
   /** Anthropic API key (held privately; never logged). */
   readonly apiKey: string;
-  /** Override endpoint (testing / proxy). */
+  /**
+   * Full Messages endpoint (testing / proxy). The client itself reads no
+   * environment: `resolveProvider` applies `ANTHROPIC_BASE_URL` and
+   * `createCompletionClient` passes the result here. A caller building the
+   * client directly passes `resolveAnthropicMessagesUrl()` to honour it.
+   */
   readonly baseUrl?: string;
   /** Injectable network seam; defaults to a real `fetch`-backed transport. */
   readonly transport?: CompletionTransport;

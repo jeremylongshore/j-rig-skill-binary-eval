@@ -59,6 +59,15 @@ and pin `MiniMax-M3` explicitly:
 j-rig refine score ./my-skill --eval-set-file reviewed.json --provider minimax --model MiniMax-M3
 ```
 
+On the Anthropic provider the proposer reads `ANTHROPIC_BASE_URL` the way
+`j-rig eval` and the official SDKs do: an API origin (or gateway prefix) to which
+`/v1/messages` is appended. Unset, the endpoint is
+`https://api.anthropic.com/v1/messages`. A value that is not an `http(s)` URL is
+refused. `resolveProvider` applies it; a caller that builds
+`AnthropicCompletionClient` directly passes `resolveAnthropicMessagesUrl()` as
+`baseUrl`. `LLM_BASE_URL` is an OpenAI-compatible base and never moves the
+Anthropic endpoint.
+
 The registry resolves MiniMax through `https://api.minimax.io/v1`; credentials
 are runtime inputs and are never committed.
 
@@ -202,6 +211,19 @@ completion status, and per-model run IDs, providers, real-provider flags, and
 observed outcomes. Failed, partial, budget-stopped, nonfunctional, and stub
 exports cannot become harvested sets. Historical verdict-only output is not a
 rollout source. The export is local evidence, not a signed attestation.
+
+Each outcome has a `status`: `completed`, `failed`, `timed_out` or `truncated`.
+`truncated` marks an answer the model stopped at its output-token limit, in a
+run that otherwise completed; the outcome also carries the limit as
+`output_token_limit` (`max_output_tokens`, `provider_stop_reason`). Harvested
+bootstrap never uses a truncated outcome: the run's complete cases remain
+available, and a review label that names a truncated case is refused. A
+`completed` outcome that still carries `output_token_limit` is refused as
+inconsistent. Refiner releases from before this status refuse any export that
+contains a truncated outcome. The marker exists only where the evaluator records
+the limit, which today is the Anthropic execution path; an export written before
+this change, or from a path that does not record it, cannot be told apart from
+complete output.
 
 Golden input is human-nominated trace JSON:
 

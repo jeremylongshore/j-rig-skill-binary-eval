@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { resolveProvider, NoProviderError, PROVIDER_REGISTRY, AUTO_PICK_ORDER } from "./index.js";
+import {
+  resolveProvider,
+  resolveAnthropicMessagesUrl,
+  NoProviderError,
+  PROVIDER_REGISTRY,
+  AUTO_PICK_ORDER,
+} from "./index.js";
 
 /** A key long enough to clear the >= 8 length guard. */
 const KEY = "sk-test-key-1234";
@@ -118,6 +124,87 @@ describe("resolveProvider — generic LLM_* triple", () => {
     });
     expect(r.name).toBe("openai-compatible");
     expect(r.defaultModel).toBe("");
+  });
+});
+
+describe("Anthropic endpoint — ANTHROPIC_BASE_URL", () => {
+  const DEFAULT = "https://api.anthropic.com/v1/messages";
+
+  it("keeps the public Messages endpoint when the variable is unset or blank", () => {
+    expect(resolveAnthropicMessagesUrl({})).toBe(DEFAULT);
+    expect(resolveAnthropicMessagesUrl({ ANTHROPIC_BASE_URL: "  " })).toBe(DEFAULT);
+    expect(
+      resolveProvider({ provider: "anthropic", env: { ANTHROPIC_API_KEY: KEY } }).baseUrl,
+    ).toBe(DEFAULT);
+  });
+
+  it.each([
+    ["http://127.0.0.1:4000", "http://127.0.0.1:4000/v1/messages"],
+    [" https://gateway.example/anthropic// ", "https://gateway.example/anthropic/v1/messages"],
+  ])("appends /v1/messages to the configured origin %j", (configured, endpoint) => {
+    expect(resolveAnthropicMessagesUrl({ ANTHROPIC_BASE_URL: configured })).toBe(endpoint);
+  });
+
+  it("resolves an explicitly chosen anthropic provider to the configured endpoint", () => {
+    const r = resolveProvider({
+      provider: "anthropic",
+      env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: "http://proxy.test/gateway" },
+    });
+    expect(r).toMatchObject({
+      name: "anthropic",
+      format: "anthropic",
+      baseUrl: "http://proxy.test/gateway/v1/messages",
+    });
+  });
+
+  it("resolves an auto-picked anthropic provider to the configured endpoint", () => {
+    const r = resolveProvider({
+      env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: "http://proxy.test" },
+    });
+    expect(r.name).toBe("anthropic");
+    expect(r.baseUrl).toBe("http://proxy.test/v1/messages");
+  });
+
+  it("does not let the OpenAI-compatible LLM_BASE_URL move the Anthropic endpoint", () => {
+    const r = resolveProvider({
+      provider: "anthropic",
+      env: { ANTHROPIC_API_KEY: KEY, LLM_BASE_URL: "https://gateway.example.com/v1" },
+    });
+    expect(r.baseUrl).toBe(DEFAULT);
+  });
+
+  it("leaves OpenAI-compatible providers on their own base URL", () => {
+    const r = resolveProvider({
+      provider: "deepseek",
+      env: { DEEPSEEK_API_KEY: KEY, ANTHROPIC_BASE_URL: "http://proxy.test" },
+    });
+    expect(r.baseUrl).toBe("https://api.deepseek.com");
+  });
+
+  it.each(["not a url", "ftp://proxy.test", "proxy.test:4000"])(
+    "refuses the malformed value %j without echoing it",
+    (value) => {
+      const env = { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: value };
+      for (const resolve of [
+        () => resolveAnthropicMessagesUrl(env),
+        () => resolveProvider({ provider: "anthropic", env }),
+      ]) {
+        let message = "";
+        try {
+          resolve();
+        } catch (err) {
+          message = (err as Error).message;
+        }
+        expect(message).toBe("ANTHROPIC_BASE_URL must be an absolute http(s) URL");
+      }
+    },
+  );
+
+  it("ignores a malformed value when another provider is the one resolved", () => {
+    const r = resolveProvider({
+      env: { GROQ_API_KEY: KEY, ANTHROPIC_BASE_URL: "not a url" },
+    });
+    expect(r.name).toBe("groq");
   });
 });
 

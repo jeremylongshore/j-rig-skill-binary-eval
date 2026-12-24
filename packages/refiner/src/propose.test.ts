@@ -16,7 +16,7 @@ import {
   type CompletionClient,
   type CompletionTransport,
 } from "./propose.js";
-import type { ResolvedProvider } from "./providers.js";
+import { resolveProvider, type ResolvedProvider } from "./providers.js";
 
 const doc = makeSkillDoc("demo", "# Demo skill\n\nDo the thing carefully and report.\n");
 
@@ -334,5 +334,24 @@ describe("createCompletionClient — picks the client from the resolved provider
     const out = await client.complete({ model: "claude-sonnet-4-6", prompt: "hi" });
     expect(out).toBe("via-anthropic");
     expect(transport.mock.calls[0][0].url).toContain("/v1/messages");
+  });
+
+  it.each([
+    [undefined, "https://api.anthropic.com/v1/messages"],
+    ["http://proxy.test/gateway/", "http://proxy.test/gateway/v1/messages"],
+  ])("ANTHROPIC_BASE_URL=%s is the endpoint the proposer calls", async (base, url) => {
+    const transport = vi.fn(okMessages("via-anthropic"));
+    const resolved = resolveProvider({
+      provider: "anthropic",
+      env: {
+        ANTHROPIC_API_KEY: "anthropic-key-1234",
+        ...(base === undefined ? {} : { ANTHROPIC_BASE_URL: base }),
+      },
+    });
+    const client = createCompletionClient(resolved, transport);
+    await client.complete({ model: "claude-sonnet-4-6", prompt: "hi" });
+    expect(transport).toHaveBeenCalledOnce();
+    expect(transport.mock.calls[0][0].url).toBe(url);
+    expect(transport.mock.calls[0][0].headers["x-api-key"]).toBe("anthropic-key-1234");
   });
 });
