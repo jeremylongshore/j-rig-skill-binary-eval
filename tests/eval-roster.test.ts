@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -259,5 +260,74 @@ describe("nightly roster — completion budget", () => {
       ["skill-creator", 32768, null],
     ]);
     expect(loadRoster(rosterPath.pathname).skills).toHaveLength(roster.skills.length);
+  });
+});
+
+describe("nightly roster — which run publishes signed rollout rows", () => {
+  const workflow = readFileSync(
+    new URL("../.github/workflows/nightly-skill-evals.yml", import.meta.url),
+    "utf8",
+  );
+  const crons = [...workflow.matchAll(/^ {4}- cron: "([^"]+)"/gm)].map((match) => match[1]);
+  const signingSchedule = /SIGNING_SCHEDULE: "([^"]+)"/.exec(workflow)?.[1];
+
+  // The step's shipped shell, read from the workflow so the test cannot drift from it.
+  function decisionScript(): string {
+    const start = workflow.indexOf("- name: Decide whether this run publishes signed rollout rows");
+    const run = workflow.indexOf("run: |\n", start) + "run: |\n".length;
+    const end = workflow.indexOf("\n\n", run);
+    expect(start).toBeGreaterThan(-1);
+    return workflow
+      .slice(run, end)
+      .split("\n")
+      .map((line) => line.replace(/^ {10}/, ""))
+      .join("\n");
+  }
+
+  function decide(env: Record<string, string>): string {
+    const dir = mkdtempSync(join(tmpdir(), "jrig-decide-"));
+    dirs.push(dir);
+    const output = join(dir, "output");
+    writeFileSync(output, "");
+    execFileSync("bash", ["-euc", decisionScript()], {
+      env: {
+        PATH: process.env.PATH ?? "",
+        GITHUB_OUTPUT: output,
+        SIGNING_SCHEDULE: signingSchedule ?? "",
+        REQUESTED: "false",
+        EVENT_SCHEDULE: "",
+        ...env,
+      },
+      stdio: "pipe",
+    });
+    return readFileSync(output, "utf8").trim();
+  }
+
+  it("declares one Sunday entry that signs and one entry for the other six days", () => {
+    expect(crons).toEqual(["30 3 * * 1-6", "30 3 * * 0"]);
+    expect(signingSchedule).toBe("30 3 * * 0");
+  });
+
+  it("signs on the Sunday entry and on a dispatch that asks for it, and on nothing else", () => {
+    expect(decide({ EVENT_NAME: "schedule", EVENT_SCHEDULE: "30 3 * * 0" })).toBe("emit=true");
+    expect(decide({ EVENT_NAME: "schedule", EVENT_SCHEDULE: "30 3 * * 1-6" })).toBe("emit=false");
+    expect(decide({ EVENT_NAME: "schedule", EVENT_SCHEDULE: "" })).toBe("emit=false");
+    expect(decide({ EVENT_NAME: "workflow_dispatch", REQUESTED: "true" })).toBe("emit=true");
+    expect(decide({ EVENT_NAME: "workflow_dispatch", REQUESTED: "false" })).toBe("emit=false");
+    // A dispatch carries no schedule; a stray value must not turn signing on.
+    expect(decide({ EVENT_NAME: "workflow_dispatch", EVENT_SCHEDULE: "30 3 * * 0" })).toBe(
+      "emit=false",
+    );
+  });
+
+  it("decides from the trigger and never from the clock", () => {
+    expect(decisionScript()).not.toMatch(/\bdate\b/);
+    expect(workflow).toContain("EVENT_SCHEDULE: ${{ github.event.schedule || '' }}");
+  });
+
+  it("queues a new roster run behind the one in flight instead of cancelling it", () => {
+    expect(workflow).toMatch(
+      /concurrency:\n {2}group: nightly-skill-evals\n {2}cancel-in-progress: false\n/,
+    );
   });
 });
