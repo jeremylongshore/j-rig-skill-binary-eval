@@ -14,6 +14,8 @@ export default tseslint.config(
             // Plain-JS CI driver — standalone, outside any tsconfig project.
             "eval-roster/*.mjs",
             "examples/generic-run/*.mjs",
+            // Self-check of the pull-request escape-scan (node:test, no build).
+            "scripts/test-escape-scan-change.mjs",
             "packages/cli/src/execution/__fixtures__/mcp-server.mjs",
             "packages/cli/src/providers/__fixtures__/claude-code/fake-claude.mjs",
           ],

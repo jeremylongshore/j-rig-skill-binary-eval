@@ -16,7 +16,15 @@ There are no engineer-declared waived layers in this file.
 
 ## Installed gates (observational)
 
-- L1: Husky staged escape scan/lint-staged; PR CI and protected main.
+- L1: Husky staged escape scan/lint-staged; PR CI and protected main. The
+  required `Test` job also runs the escape scan on every pull request
+  (`scripts/escape-scan-change.sh`, the change between the base branch and the
+  merge commit), because a hook is skipped by `git commit --no-verify`. An added
+  skip marker or a deleted assertion fails the job, an edit to a hash-pinned
+  file without a new pin is refused, and a scan of nothing fails;
+  `scripts/test-escape-scan-change.mjs` proves each of those on every run. CI
+  has no override: remove the weakening, or change this policy in a reviewed
+  pull request.
 - L2: ESLint, Prettier, strict TypeScript, Markdown/YAML/actions/spelling checks;
   CodeQL runs separately. No tracked CI invocation of secret/dependency scanners.
 - L3: 123 Vitest files; 1924 passed, one conditional inapplicable skip. Global
