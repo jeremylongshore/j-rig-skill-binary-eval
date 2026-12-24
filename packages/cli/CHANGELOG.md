@@ -46,6 +46,14 @@
   `low`, `medium`, `high` and `max` are refused on MiniMax before any file or
   provider is touched, because MiniMax has no such modes. Other providers are
   unchanged. See #526.
+- MiniMax is now recognised however it is reached. The rule above was keyed on
+  the exact preset name, so MiniMax reached through the generic `LLM_BASE_URL` /
+  `LLM_MODEL` / `LLM_API_KEY` triple (named by `LLM_PROVIDER`, default
+  `openai-compatible`) still got the ignored `reasoning_effort` field and had
+  the value recorded as applied. A config whose base URL is one of MiniMax's own
+  API hosts, or whose name is `minimax` in any letter case, now gets the
+  thinking switch and the same refusals. A third-party gateway serving a MiniMax
+  model under another name is not recognised.
 - **Fault causes are no longer masked by the budget** (bd_000-projects-g0ziy.8.3).
   Under `--max-usd`/`--max-tokens`, an HTTP 402, a 5xx, a timeout or an oversize
   response used to surface only as `max_usd … cannot be enforced`. The first

@@ -3,6 +3,7 @@ import type { SkillEvalSpec } from "../lib/loaders.js";
 import type { EvalOptions } from "./eval.js";
 import {
   MINIMAX_REASONING_EFFORT_MESSAGE,
+  isMiniMaxEndpoint,
   resolveOpenAICompatConfig,
 } from "../providers/openai-compatible.js";
 import { mergeBudgetLimits, type EvalBudgetLimits } from "../providers/budget.js";
@@ -58,7 +59,7 @@ export function resolveExecutionParameters(
         "--execution-reasoning-effort requires real OpenAI-compatible functional execution",
       );
     }
-    if (config.name === "minimax" && opts.executionReasoningEffort !== "none") {
+    if (isMiniMaxEndpoint(config) && opts.executionReasoningEffort !== "none") {
       throw new Error(MINIMAX_REASONING_EFFORT_MESSAGE);
     }
     return {

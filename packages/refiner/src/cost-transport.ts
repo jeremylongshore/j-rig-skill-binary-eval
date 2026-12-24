@@ -21,6 +21,18 @@ export interface CostCallContext {
   onAdmissionRefused?: () => void;
   beforeAdmission?: () => void;
 }
+/**
+ * MiniMax's reasoning switch, the only reasoning control that endpoint honours.
+ * Admitted in exactly its two documented forms so the allowlist stays a list of
+ * reviewed request shapes: anything else under `thinking` is refused.
+ */
+function isThinkingSwitch(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  const type = (value as { type?: unknown }).type;
+  return keys.length === 1 && keys[0] === "type" && (type === "disabled" || type === "adaptive");
+}
 /** Wrap the innermost transport, inside any retry layer: one reservation per wire attempt. */
 export function createCostTransport<
   Request extends { body: unknown },
@@ -56,8 +68,10 @@ export function createCostTransport<
               "stop",
               "response_format",
               "reasoning_effort",
+              "thinking",
             ].includes(key),
         ) ||
+        !isThinkingSwitch(body.thinking) ||
         body.stream ||
         (body.n !== undefined && body.n !== 1) ||
         !Array.isArray(body.messages) ||

@@ -111,6 +111,36 @@ describe("eval preflight", () => {
       ).toThrow(/MiniMax honors only two thinking modes/);
     },
   );
+  // The generic LLM_* triple names the config from LLM_PROVIDER (free text),
+  // so MiniMax has to be recognised by its endpoint there, not by name.
+  it.each([
+    ["the default generic name", {}],
+    ["a custom provider name", { LLM_PROVIDER: "my-gateway" }],
+    ["a differently cased name", { LLM_PROVIDER: "MiniMax" }],
+  ])("applies MiniMax's rule on the generic path with %s", (_label, extra) => {
+    const generic = {
+      LLM_BASE_URL: "https://api.minimax.io/v1",
+      LLM_MODEL: "MiniMax-M3",
+      LLM_API_KEY: "synthetic-generic-key",
+      ...extra,
+    };
+    expect(resolveExecutionParameters({ executionReasoningEffort: "none" }, generic)).toEqual({
+      reasoning_effort: "none",
+    });
+    expect(() => resolveExecutionParameters({ executionReasoningEffort: "high" }, generic)).toThrow(
+      /MiniMax honors only two thinking modes/,
+    );
+  });
+  it("keeps every effort available on a generic endpoint that is not MiniMax", () => {
+    const generic = {
+      LLM_BASE_URL: "https://gateway.example/v1",
+      LLM_MODEL: "some-model",
+      LLM_API_KEY: "synthetic-generic-key",
+    };
+    expect(resolveExecutionParameters({ executionReasoningEffort: "high" }, generic)).toEqual({
+      reasoning_effort: "high",
+    });
+  });
   it("validates reasoning spelling before provider compatibility", () => {
     expect(() =>
       resolveExecutionParameters({ executionReasoningEffort: "HIGH", provider: "stub" }, {}),

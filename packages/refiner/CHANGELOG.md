@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Governed cost admission accepts MiniMax's `thinking` switch on a request body,
+  in exactly its two forms (`{"type": "disabled"}` and `{"type": "adaptive"}`).
+  The CLI sends that field for `--execution-reasoning-effort none` on MiniMax,
+  and the transport allowlist refused it, so every such call under a cost policy
+  stopped at admission. Any other `thinking` value is still refused.
+
 - Add explicit cost policy, durable reservation ledger and proposer
   transport admission across propose/score/assess, including judge retries,
   outcome/quarantine/P0 receipts, cumulative token/attempt limits and OTel
