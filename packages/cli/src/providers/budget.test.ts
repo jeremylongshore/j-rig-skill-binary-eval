@@ -675,6 +675,41 @@ describe("wall-clock abort of an execution provider case", () => {
     }
   });
 
+  // Before this guard recorded failures, a crashed case followed by an
+  // unenforceable token limit ended as a bare budget stop (exit 3). Spec 047
+  // says the provider failure is the thing to report (signed `error`, exit 2).
+  it("records a crashed case as the failure cause when no wall-clock limit is set", async () => {
+    const budget = new RunBudget({ max_tokens: 1_000 }, { max_tokens: "run" }, () => 1_000);
+    const meter = new EvalCostMeter();
+    meter.phase = "execution";
+    budget.attach(meter, "claude-code/claude-sonnet-5-5");
+    const crash = new ProviderError({
+      category: "server_error",
+      providerName: "claude-code",
+      message: "claude exited without a result event",
+    });
+    const guarded = new BudgetGuardedExecutionProvider(
+      {
+        execute: async () => {
+          throw crash;
+        },
+      } as unknown as ExecutionProvider,
+      budget,
+    );
+    await expect(guarded.execute("p", { skill_body: "" })).rejects.toBe(crash);
+    expect(budget.stop).toBeNull();
+    // The crashed launch settles with unknown usage, so the token limit can no longer be enforced.
+    meter.finish(meter.begin("claude-sonnet-5-5", "claude-code"), null, "failed");
+    expect(budget.check()).toMatchObject({
+      limit: "max_tokens",
+      observed: null,
+      cause: { phase: "execution", provider: "claude-code", category: "server_error" },
+    });
+    await expect(guarded.execute("p", { skill_body: "" })).rejects.toBeInstanceOf(
+      BudgetExceededError,
+    );
+  });
+
   it("passes the options through untouched when no wall-clock limit is set", async () => {
     const execute = vi.fn(async () => ({ text: "ok" }));
     const options = { timeout_ms: 5 };

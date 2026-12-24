@@ -29,6 +29,11 @@
   a `max_wall_ms` budget stop (no verdict, no bundle row, exit 3).
   `Provider.batch` calls made under a budget carry the same signal on every
   request, and their in-band failures are recorded as the run's failure cause.
+  One outcome changes as a result: a Claude Code case that fails outright (for
+  example, exits without a result) is now recorded as the run's failure cause.
+  When that failure leaves `--max-usd` or `--max-tokens` unenforceable, the run
+  is reported as the provider failure (signed `error` row, exit 2) and no longer
+  as a bare budget stop (exit 3), which is what spec 047 already required.
 - **A `min_recall` that nothing can test is called out when the spec loads.**
   `trigger_thresholds.min_recall` on a spec with no `should_trigger` case is met
   vacuously (recall is 1 by convention). Such a spec still loads and its results
