@@ -72,3 +72,8 @@ examples/skill-gates/verify-skill-gates/SKILL.md
 eval-roster/run-roster.mjs
 eval-roster/roster.json
 eval-roster/baselines/*.json
+
+# The pull-request escape-scan and the test that proves it still refuses a
+# weakened test.
+scripts/escape-scan-change.sh
+scripts/test-escape-scan-change.mjs
