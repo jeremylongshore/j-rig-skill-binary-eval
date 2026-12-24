@@ -82,9 +82,11 @@ export function skillExecutionEnvironment(skill, provider, models, env = process
 
 /**
  * A roster skill's reviewed `executionReasoningEffort` becomes the CLI's
- * `--execution-reasoning-effort`, which binds the value into the signed
- * evidence. It is a statement about the roster's own provider and model, so it
- * applies only when the run uses exactly those and no gateway or model override.
+ * `--execution-reasoning-effort`. The CLI records it in its own statement and
+ * in the grader fingerprint; the nightly's published signed row does not carry
+ * it (see eval-roster/README.md). It is a statement about the roster's own
+ * provider and model, so it applies only when the run uses exactly those and
+ * no gateway or model override.
  */
 export function skillReasoningArgs(skill, roster, provider, models, env = process.env) {
   if (

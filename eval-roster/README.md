@@ -54,9 +54,14 @@ override turns them off, and other providers are untouched.
 - `maxOutputTokens` (an integer above 16,384 and at most 131,072) replaces the
   default budget; an explicit `JRIG_MAX_OUTPUT_TOKENS` still wins. `skill-creator`
   runs at 32,768 since 2026-12-20: one of its answers needs about 22,700 tokens.
-- `executionReasoningEffort` is passed as `--execution-reasoning-effort`, which
-  binds the value into the signed evidence. `hubspot-warehouse-sync` and
-  `sentry-data-handling` run with `none` since 2026-12-22. On their first case
+- `executionReasoningEffort` is passed as `--execution-reasoning-effort`. The CLI
+  records the value in its own statement (`metadata.execution_parameters`, kept in
+  the `roster-outputs` artifact for 14 days) and in the grader fingerprint. The
+  nightly's published signed row does **not** carry it: `ci/emit-evidence` builds
+  that row from the decision, reasons and policy hash only, so from the signed
+  evidence alone the setting is recoverable only through the source commit and
+  this roster file. `hubspot-warehouse-sync` and `sentry-data-handling` run with
+  `none` since 2026-12-22. On their first case
   MiniMax-M3 drafts the whole answer inside its hidden reasoning and spends the
   entire budget there, at 16,384 and at 32,768 alike, so a larger budget cannot
   help (j-rig#526). With thinking off the same cases finish in about 8,400 and
@@ -73,13 +78,23 @@ alone is not evidence that all evaluations completed.
 Besides the dashboard signing path that every run keeps, the workflow publishes
 exact-v1 signed rollout rows (new transparency-log entries, retained 14 days as
 `rollout-signed-rows-<sha>-<run>-<attempt>`) on two occasions: a dispatch with
-`emit_verified_rows=true`, and the scheduled Sunday run. The decision is made once,
-before the roster runs. The audit-harness `verify-jrig-nightly` workflow verifies
-the newest such run every Monday; the weekly cadence keeps one inside the
-retention window so that check cannot run out of evidence. On the schedule, a
-failure of this signing step does not stop the dashboard path: the provenance
-receipt records `incomplete` and the verifier refuses it. Other scheduled runs
-publish no signed rows.
+`emit_verified_rows=true`, and the scheduled Sunday run. The schedule has two cron
+entries with the same time, one for Monday to Saturday and one for Sunday, and the
+decision reads which entry fired. It never reads the clock, so a Sunday run that
+starts late or is re-run on another day still publishes, and a weekday run never
+does. On the schedule, a failure of this signing step does not stop the dashboard
+path: the provenance receipt records `incomplete`.
+
+The audit-harness `verify-jrig-nightly` workflow checks this every Monday. It
+accepts only rows published in the last 7 days, and only from the newest run that
+tried to publish them: if that run failed, was cancelled or left an incomplete
+receipt, the check fails and does not reach back to an older run. To recover,
+dispatch this workflow with `emit_verified_rows=true`, wait for it to finish, and
+re-run the check.
+
+Roster runs do not cancel each other. A new run waits for the one in flight, so a
+recovery dispatch started shortly before 03:30 UTC is not killed by the schedule;
+that night's scheduled run starts when it finishes.
 
 ## Incident evidence and limits of inference
 

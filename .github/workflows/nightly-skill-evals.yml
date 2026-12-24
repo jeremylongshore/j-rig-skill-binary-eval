@@ -34,8 +34,13 @@
 name: Nightly skill evals (signed evidence)
 
 on:
+  # Two entries with the same time, so the trigger itself says which night it
+  # is. The Sunday entry is the one that also publishes signed rollout rows
+  # (see the "Decide" step). A single daily entry plus a clock read would give
+  # a late start or a re-run on another day the wrong answer.
   schedule:
-    - cron: "30 3 * * *" # daily 03:30 UTC
+    - cron: "30 3 * * 1-6" # Monday to Saturday 03:30 UTC
+    - cron: "30 3 * * 0" # Sunday 03:30 UTC: also publishes signed rollout rows
   workflow_dispatch: # activation / re-run without waiting for the cron
     inputs:
       emit_verified_rows:
@@ -61,9 +66,13 @@ on:
         required: false
         default: ""
 
+# One roster run at a time (they share the provider's rate limit), but a new
+# run waits for the one in flight instead of cancelling it. Cancelling let the
+# daily schedule kill a recovery dispatch that was still signing, and let a
+# dispatch kill the Sunday run; either way that week's signed rows were lost.
 concurrency:
   group: nightly-skill-evals
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions: {} # default-deny; the job grants exactly what it needs
 
@@ -89,18 +98,22 @@ jobs:
       # the scheduled Sunday run. The weekly cadence keeps a fresh run inside the
       # 14-day artifact retention for the audit-harness verifier (Mondays), so that
       # check cannot run out of evidence without anyone dispatching by hand.
-      # Decided once, before the roster runs, so a long run cannot change its mind.
+      # The decision reads the trigger, never the clock: the cron entry that
+      # fired is part of the event, so a run that starts hours late, or is
+      # re-run on another day, still decides the same way.
       - name: Decide whether this run publishes signed rollout rows
         id: verified-rows
         env:
           EVENT_NAME: ${{ github.event_name }}
+          EVENT_SCHEDULE: ${{ github.event.schedule || '' }}
           REQUESTED: ${{ inputs.emit_verified_rows || false }}
+          SIGNING_SCHEDULE: "30 3 * * 0"
         run: |
           emit=false
           if [ "$EVENT_NAME" = workflow_dispatch ] && [ "$REQUESTED" = true ]; then emit=true; fi
-          if [ "$EVENT_NAME" = schedule ] && [ "$(date -u +%u)" = 7 ]; then emit=true; fi
+          if [ "$EVENT_NAME" = schedule ] && [ "$EVENT_SCHEDULE" = "$SIGNING_SCHEDULE" ]; then emit=true; fi
           echo "emit=$emit" >> "$GITHUB_OUTPUT"
-          echo "Signed rollout rows this run: $emit"
+          echo "Signed rollout rows this run: $emit (event $EVENT_NAME, schedule '${EVENT_SCHEDULE:-none}')"
 
       - name: Read pinned roster-source commit
         id: roster
