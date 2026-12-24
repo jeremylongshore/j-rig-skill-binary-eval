@@ -49,7 +49,11 @@ reported but never change the decision, and whenever recall or precision is
 below 1 the report carries a warning that says so. Declared thresholds are not
 enforced when the trigger layer is skipped (`--no-trigger`) or has no cases with
 a `trigger_expectation`; a warning says so. With no `should_trigger` case,
-recall is 1 by convention, so pair `min_recall` with positive cases.
+recall is 1 by convention, so pair `min_recall` with positive cases. A spec
+that declares `min_recall` with no `should_trigger` case still loads and its
+results are unchanged, but `j-rig eval`, `eval-batch`, `check` and `validate`
+print a warning on stderr when they load it (`validate --json` lists it under
+`warnings`), because that threshold is met whatever the router does.
 
 ### Criterion Schema
 

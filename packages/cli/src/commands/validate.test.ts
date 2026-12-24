@@ -119,6 +119,37 @@ describe("validate registered command", () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
+  // bd_000-projects-g0ziy.8.7: min_recall with no should_trigger case is met
+  // vacuously; the spec stays valid and the author is told.
+  const vacuousRecall = (): string =>
+    readFileSync(fixture("valid/eval-spec.yaml"), "utf8").replaceAll(
+      "trigger_expectation: should_trigger",
+      "trigger_expectation: should_not_trigger",
+    ) + "\ntrigger_thresholds:\n  min_recall: 0.8\n";
+
+  it("warns on stderr about a min_recall no case can test, and still exits 0", async () => {
+    await invoke(document(vacuousRecall()));
+    expect(output()).toContain("Valid eval spec: commit-message-writer");
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(
+        /Warning: trigger_thresholds\.min_recall 0\.8 cannot be tested: no test case has trigger_expectation: should_trigger/,
+      ),
+    );
+    expectExit(0);
+  });
+
+  it("lists the warning in JSON output and keeps the document valid", async () => {
+    await invoke(document(vacuousRecall()), ["--json"]);
+    expect(JSON.parse(output())).toEqual({
+      valid: true,
+      type: "eval spec",
+      errors: [],
+      warnings: [expect.stringMatching(/^trigger_thresholds\.min_recall 0\.8 cannot be tested/)],
+    });
+    expectExit(0);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
   it("ignores contract markers inside YAML comments", async () => {
     const spec = readFileSync(fixture("valid/eval-spec.yaml"), "utf8");
     await invoke(document(`${spec}\n# contract_version: documented marker\n`), ["--json"]);

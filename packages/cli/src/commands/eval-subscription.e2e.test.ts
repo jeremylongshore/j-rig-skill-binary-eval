@@ -142,6 +142,27 @@ describe("subscription accounting through the actual eval CLI", { timeout: 30000
     expect(r.row).not.toHaveProperty("budget_stop");
   });
 
+  // bd_000-projects-g0ziy.8.7: a hung agent used to run to its own per-case
+  // timeout (here 9 s) and be signed as a provider-failure `error` row. It now
+  // ends at the run's --max-wall-ms as a budget stop.
+  it("stops a hung agent at --max-wall-ms as a budget stop, not a case timeout", () => {
+    const r = run("HANG", ["--max-wall-ms", "3000", "--claude-code-timeout-ms", "9000"]);
+    expect(r.exit).toBe(3);
+    expect(r.row.budget_stop).toMatchObject({
+      limit: "max_wall_ms",
+      max: 3000,
+      source: "run",
+      phase: "execution",
+      reason: expect.stringMatching(/the in-flight call was aborted/),
+    });
+    // No verdict and nothing to sign: a budget stop is never an `error` row.
+    expect(r.row).not.toHaveProperty("gate_decision");
+    expect(r.row).not.toHaveProperty("decision");
+    expect((r.row.budget_stop as { cause?: unknown }).cause).toBeUndefined();
+    expect(r.calls).toHaveLength(1);
+    expect(r.calls[0]).toMatchObject({ outcome: "interrupted", usage: null });
+  });
+
   it("preserves cache-write TTLs and reported model separately from the alias", () => {
     const r = run("FIXTURE write-receipt");
     expect(r.exit).toBe(0);

@@ -8,6 +8,7 @@ import {
   SkillEvalSpecSchema,
   EvalContractSchema,
 } from "@j-rig/core";
+import { evalSpecWarnings } from "../lib/loaders.js";
 
 function isContractDocument(content: string): boolean {
   const parsed = parseYamlRaw(content);
@@ -30,8 +31,12 @@ function isContractDocument(content: string): boolean {
  * a top-level `contract_version` YAML field, and can be overridden with
  * `--contract`.
  *
+ * A valid spec that declares something it cannot test (`evalSpecWarnings`) is
+ * still valid: each warning is printed on stderr, or listed under `warnings`
+ * with `--json`.
+ *
  * Exit codes:
- *   0 — document is valid
+ *   0 — document is valid (with or without warnings)
  *   1 — validation failed or an unexpected runtime failure occurred
  */
 export function registerValidateCommand(program: Command): void {
@@ -51,9 +56,11 @@ export function registerValidateCommand(program: Command): void {
 
         // Parse through separate branches so TypeScript can resolve the
         // concrete schema type in each call rather than receiving the union.
-        const result = isContract
-          ? parseAndValidateYaml(content, EvalContractSchema)
-          : parseAndValidateYaml(content, SkillEvalSpecSchema);
+        const specResult = isContract ? null : parseAndValidateYaml(content, SkillEvalSpecSchema);
+        const result = specResult ?? parseAndValidateYaml(content, EvalContractSchema);
+        // A valid spec can still declare something it cannot test; say so
+        // without failing it (the key is present only when there is one).
+        const warnings = specResult?.success ? evalSpecWarnings(specResult.data) : [];
 
         if (opts.json) {
           console.log(
@@ -62,6 +69,7 @@ export function registerValidateCommand(program: Command): void {
                 valid: result.success,
                 type: label,
                 errors: result.success ? [] : result.errors,
+                ...(warnings.length > 0 ? { warnings } : {}),
               },
               null,
               2,
@@ -87,6 +95,7 @@ export function registerValidateCommand(program: Command): void {
             const models = (spec.models ?? ["sonnet"]).join(", ");
             console.log(`  ${criteria} criteria, ${cases} test cases, models: ${models}`);
           }
+          for (const warning of warnings) console.error(chalk.yellow(`Warning: ${warning}`));
 
           process.exit(0);
         } else {

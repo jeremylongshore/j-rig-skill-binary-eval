@@ -20,6 +20,26 @@
 
 ### Fixed
 
+- **`--max-wall-ms` now also ends a hung Claude Code run and a hung batch call**
+  (bd_000-projects-g0ziy.8.7). With `--execution-provider claude-code`, a hung
+  `claude -p` subprocess ran to its own per-case timeout (300 s by default) and
+  was then signed as a case-timeout `error` row (exit 2), whatever the run's
+  wall-clock limit. The limit's AbortSignal now reaches the subprocess: its
+  process group is killed at the remaining `max_wall_ms` and the run stops with
+  a `max_wall_ms` budget stop (no verdict, no bundle row, exit 3).
+  `Provider.batch` calls made under a budget carry the same signal on every
+  request, and their in-band failures are recorded as the run's failure cause.
+  One outcome changes as a result: a Claude Code case that fails outright (for
+  example, exits without a result) is now recorded as the run's failure cause.
+  When that failure leaves `--max-usd` or `--max-tokens` unenforceable, the run
+  is reported as the provider failure (signed `error` row, exit 2) and no longer
+  as a bare budget stop (exit 3), which is what spec 047 already required.
+- **A `min_recall` that nothing can test is called out when the spec loads.**
+  `trigger_thresholds.min_recall` on a spec with no `should_trigger` case is met
+  vacuously (recall is 1 by convention). Such a spec still loads and its results
+  are unchanged; `eval`, `eval-batch`, `check` and `validate` now print a
+  warning on stderr, and `validate --json` lists it under `warnings` (the key is
+  present only when there is a warning).
 - `--execution-reasoning-effort none` now takes effect on MiniMax. That
   endpoint ignores `reasoning_effort`, so the value was recorded in evidence
   without being applied; it is now sent as `thinking: {"type": "disabled"}`.

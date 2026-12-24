@@ -405,3 +405,318 @@ describe("wall-clock abort of an in-flight call", () => {
     expect(new RunBudget({ max_calls: 3 }).wallClockSignal()).toBeNull();
   });
 });
+
+// bd_000-projects-g0ziy.8.7: the wall-clock signal must also reach every
+// request of a batch and an execution provider's whole case, so neither can
+// outlive the remaining max_wall_ms.
+describe("wall-clock abort of a batch", () => {
+  const inBand = (error: unknown): ProviderError =>
+    error instanceof ProviderError
+      ? error
+      : new ProviderError({
+          category: "network_timeout",
+          providerName: "fixture",
+          message: error instanceof Error ? error.message : String(error),
+        });
+
+  /** Batches the way the native adapters do: one completion per request, failures in-band. */
+  function fanOut(inner: Provider): Provider {
+    return {
+      ...inner,
+      batch: (reqs: CompletionRequest[]) =>
+        Promise.all(reqs.map((r) => inner.complete(r).catch(inBand))),
+    } as unknown as Provider;
+  }
+
+  it("aborts every hung request at the remaining max_wall_ms and latches a max_wall_ms stop", async () => {
+    vi.useFakeTimers();
+    try {
+      const budget = new RunBudget(
+        { max_wall_ms: 90_000, max_usd: 5 },
+        { max_wall_ms: "spec" },
+        Date.now,
+      );
+      const meter = new EvalCostMeter();
+      meter.phase = "judge";
+      budget.attach(meter, "deepseek-v4-flash");
+      const signals: Array<AbortSignal | undefined> = [];
+      const hung = hangingProvider({});
+      const provider = new BudgetGuardedProvider(
+        new CostTrackingProvider(
+          fanOut({
+            ...hung,
+            complete: (r: CompletionRequest) => {
+              signals.push(r.signal);
+              return hung.complete(r);
+            },
+          } as unknown as Provider),
+          meter,
+        ),
+        budget,
+      );
+      // 60 s of the 90 s budget is already gone when the batch starts.
+      await vi.advanceTimersByTimeAsync(60_000);
+      let settled: unknown;
+      const call = provider.batch([req(), req()]).then(
+        (results) => (settled = results),
+        (error: unknown) => (settled = error),
+      );
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(settled).toBeUndefined();
+      expect(signals).toHaveLength(2);
+      expect(signals.map((s) => s?.aborted)).toEqual([false, false]);
+      await vi.advanceTimersByTimeAsync(1);
+      await call;
+      expect(signals.map((s) => s?.aborted)).toEqual([true, true]);
+      // A batch reports failures in-band, but a wall-clock stop is never a result to grade.
+      expect(settled).toBeInstanceOf(BudgetExceededError);
+      expect(budget.stop).toMatchObject({
+        limit: "max_wall_ms",
+        max: 90_000,
+        observed: 90_000,
+        source: "spec",
+        phase: "judge",
+        reason: expect.stringMatching(/the in-flight call was aborted/),
+      });
+      // Not a provider failure: nothing to sign as an `error` row.
+      expect(budget.stop?.cause).toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("turns a batch that rejects outright at the limit into the same stop", async () => {
+    vi.useFakeTimers();
+    try {
+      const budget = new RunBudget({ max_wall_ms: 500 }, {}, Date.now);
+      budget.attach(new EvalCostMeter(), "deepseek-v4-flash");
+      const hung = hangingProvider({});
+      const provider = new BudgetGuardedProvider(
+        {
+          ...hung,
+          batch: (reqs: CompletionRequest[]) => hung.complete(reqs[0]!),
+        } as unknown as Provider,
+        budget,
+      );
+      let settled: unknown;
+      void provider.batch([req()]).catch((error: unknown) => (settled = error));
+      await vi.advanceTimersByTimeAsync(500);
+      expect(settled).toBeInstanceOf(BudgetExceededError);
+      expect(budget.stop?.limit).toBe("max_wall_ms");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("returns in-band failures before the limit and records the first as the failure cause", async () => {
+    const http500 = new ProviderError({
+      category: "server_error",
+      providerName: "deepseek",
+      message: "HTTP 500 upstream exploded",
+      retryable: true,
+    });
+    const later = new ProviderError({
+      category: "rate_limit",
+      providerName: "deepseek",
+      message: "HTTP 429 slow down",
+    });
+    const ok = await fakeProvider("deepseek-v4-flash").complete(req());
+    const answers = [ok, http500, later];
+    const budget = new RunBudget({ max_wall_ms: 60_000, max_usd: 5 }, {}, () => 1_000);
+    const meter = new EvalCostMeter();
+    meter.phase = "judge";
+    budget.attach(meter, "deepseek-v4-flash");
+    const provider = new BudgetGuardedProvider(
+      new CostTrackingProvider(
+        { ...failingProvider(http500), batch: async () => answers } as unknown as Provider,
+        meter,
+      ),
+      budget,
+    );
+    // Partial success stays partial success: the limit has not fired.
+    expect(await provider.batch([req(), req(), req()])).toBe(answers);
+    expect(budget.stop).toBeNull();
+    expect(budget.check()).toMatchObject({
+      limit: "max_usd",
+      cause: { phase: "judge", provider: "deepseek", category: "server_error", retryable: true },
+    });
+  });
+
+  it("keeps each request's own signal and clears the timer after a normal batch", async () => {
+    vi.useFakeTimers();
+    try {
+      const seen: CompletionRequest[] = [];
+      const inner = {
+        ...fakeProvider("deepseek-v4-flash"),
+        batch: async (reqs: CompletionRequest[]) => {
+          seen.push(...reqs);
+          return [];
+        },
+      } as unknown as Provider;
+      const budget = new RunBudget({ max_wall_ms: 1_000 }, {}, Date.now);
+      const caller = new AbortController();
+      await new BudgetGuardedProvider(inner, budget).batch([
+        { ...req(), signal: caller.signal },
+        req(),
+      ]);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(budget.stop).toBeNull();
+      // The caller's abort still reaches its own request, and only that one.
+      caller.abort();
+      expect(seen.map((r) => r.signal?.aborted)).toEqual([true, false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("passes the requests through untouched when no wall-clock limit is set", async () => {
+    const batch = vi.fn(async () => []);
+    const reqs = [req()];
+    const budget = new RunBudget({ max_calls: 3 });
+    await new BudgetGuardedProvider(
+      { ...fakeProvider("deepseek-v4-flash"), batch } as unknown as Provider,
+      budget,
+    ).batch(reqs);
+    expect(batch.mock.calls[0]).toEqual([reqs]);
+    expect((batch.mock.calls[0] as unknown[])[0]).toBe(reqs);
+  });
+});
+
+describe("wall-clock abort of an execution provider case", () => {
+  type ExecuteOptions = Parameters<ExecutionProvider["execute"]>[2];
+
+  /** A case that never finishes; it rejects only when its signal aborts. */
+  function hangingExecution(seen: { options?: ExecuteOptions }): ExecutionProvider {
+    return {
+      execute: (_prompt: string, _context: unknown, options?: ExecuteOptions) =>
+        new Promise<never>((_, reject) => {
+          seen.options = options;
+          options?.signal?.addEventListener("abort", () =>
+            reject(
+              new ProviderError({
+                category: "network_timeout",
+                providerName: "claude-code",
+                message: "claude-code run aborted",
+              }),
+            ),
+          );
+        }),
+    } as unknown as ExecutionProvider;
+  }
+
+  it("aborts a hung case at the remaining max_wall_ms and latches a max_wall_ms stop", async () => {
+    vi.useFakeTimers();
+    try {
+      const budget = new RunBudget(
+        { max_wall_ms: 90_000, max_usd: 5 },
+        { max_wall_ms: "run" },
+        Date.now,
+      );
+      const meter = new EvalCostMeter();
+      meter.phase = "execution";
+      budget.attach(meter, "claude-code/claude-sonnet-5-5");
+      const seen: { options?: ExecuteOptions } = {};
+      const guarded = new BudgetGuardedExecutionProvider(hangingExecution(seen), budget);
+      await vi.advanceTimersByTimeAsync(80_000);
+      let settled: unknown;
+      const run = guarded
+        .execute("p", { skill_body: "" }, { timeout_ms: 300_000, model: "sonnet" })
+        .catch((error: unknown) => (settled = error));
+      // The case keeps its own options and gains the budget's signal.
+      expect(seen.options).toMatchObject({ timeout_ms: 300_000, model: "sonnet" });
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(settled).toBeUndefined();
+      expect(seen.options?.signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await run;
+      expect(seen.options?.signal?.aborted).toBe(true);
+      expect(settled).toBeInstanceOf(BudgetExceededError);
+      expect(budget.stop).toMatchObject({
+        limit: "max_wall_ms",
+        max: 90_000,
+        observed: 90_000,
+        source: "run",
+        phase: "execution",
+        reason: expect.stringMatching(/the in-flight call was aborted/),
+      });
+      expect(budget.stop?.cause).toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("combines the caller's own signal with the budget's", async () => {
+    vi.useFakeTimers();
+    try {
+      const budget = new RunBudget({ max_wall_ms: 1_000, max_usd: 5 }, {}, Date.now);
+      const meter = new EvalCostMeter();
+      meter.phase = "execution";
+      budget.attach(meter, "claude-code/claude-sonnet-5-5");
+      const seen: { options?: ExecuteOptions } = {};
+      const guarded = new BudgetGuardedExecutionProvider(hangingExecution(seen), budget);
+      const caller = new AbortController();
+      const run = guarded
+        .execute("p", { skill_body: "" }, { signal: caller.signal })
+        .catch((error: unknown) => error);
+      caller.abort();
+      // The caller, not the budget, ended it: an ordinary failure, recorded as the first cause.
+      expect(await run).toBeInstanceOf(ProviderError);
+      expect(budget.stop).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+      meter.finish(meter.begin("claude-haiku-4-5", "claude-code"), null, "failed");
+      expect(budget.check()).toMatchObject({
+        limit: "max_usd",
+        cause: { phase: "execution", provider: "claude-code", category: "network_timeout" },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Before this guard recorded failures, a crashed case followed by an
+  // unenforceable token limit ended as a bare budget stop (exit 3). Spec 047
+  // says the provider failure is the thing to report (signed `error`, exit 2).
+  it("records a crashed case as the failure cause when no wall-clock limit is set", async () => {
+    const budget = new RunBudget({ max_tokens: 1_000 }, { max_tokens: "run" }, () => 1_000);
+    const meter = new EvalCostMeter();
+    meter.phase = "execution";
+    budget.attach(meter, "claude-code/claude-sonnet-5-5");
+    const crash = new ProviderError({
+      category: "server_error",
+      providerName: "claude-code",
+      message: "claude exited without a result event",
+    });
+    const guarded = new BudgetGuardedExecutionProvider(
+      {
+        execute: async () => {
+          throw crash;
+        },
+      } as unknown as ExecutionProvider,
+      budget,
+    );
+    await expect(guarded.execute("p", { skill_body: "" })).rejects.toBe(crash);
+    expect(budget.stop).toBeNull();
+    // The crashed launch settles with unknown usage, so the token limit can no longer be enforced.
+    meter.finish(meter.begin("claude-sonnet-5-5", "claude-code"), null, "failed");
+    expect(budget.check()).toMatchObject({
+      limit: "max_tokens",
+      observed: null,
+      cause: { phase: "execution", provider: "claude-code", category: "server_error" },
+    });
+    await expect(guarded.execute("p", { skill_body: "" })).rejects.toBeInstanceOf(
+      BudgetExceededError,
+    );
+  });
+
+  it("passes the options through untouched when no wall-clock limit is set", async () => {
+    const execute = vi.fn(async () => ({ text: "ok" }));
+    const options = { timeout_ms: 5 };
+    await new BudgetGuardedExecutionProvider(
+      { execute } as unknown as ExecutionProvider,
+      new RunBudget({ max_calls: 3 }),
+    ).execute("p", { skill_body: "" }, options);
+    expect((execute.mock.calls[0] as unknown[])[2]).toBe(options);
+  });
+});
