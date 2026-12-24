@@ -452,6 +452,10 @@ functional prompts and outputs in a mode-0600 file without overwriting existing
 evidence. The export includes skill/spec identity, run/model/provider identity,
 and completion states. It is local evidence, not a signed statement. Failed,
 partial, budget-stopped, and stub exports are refused by harvested bootstrap.
+A case whose output stopped at the output-token limit (the same cases the
+`output_token_limit:` warning names) is exported with status `truncated` and its
+`output_token_limit`, never `completed`; harvested bootstrap leaves it out and
+refuses a review label that names it.
 Use `j-rig refine bootstrap --harvest-file <file> --review-file <review>` with
 independently reviewed expectations; see [the Refiner source schemas](../refiner/README.md#bootstrap-from-retained-rollouts-or-golden-traces).
 

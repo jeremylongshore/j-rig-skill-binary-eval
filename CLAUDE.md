@@ -110,7 +110,9 @@ execution tiers. Tracked by `bd_000-projects-214c.16` /
 `--review-file` bound to the source's canonical hash and the exact skill text.
 Reviewed boolean adversarial flags remain in hashed items. The default store
 keeps files mode 0600 and store directories mode 0700. Harvest input comes from opt-in `eval --rollout-file` exports of actual functional
-outcomes. Failed, partial, and stub exports are refused. Reviewed expectations
+outcomes. Failed, partial, and stub exports are refused. An outcome cut off at
+the output-token limit is exported as `truncated` (never `completed`) and is
+never a harvest candidate. Reviewed expectations
 are explicit labels, never inferred from model output. Source/review objects
 are retained in the content-addressed store and item provenance participates in
 the EvalSet hash. `--parent-set-file` preserves lineage with an explicit changed

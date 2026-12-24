@@ -119,6 +119,72 @@ describe("reviewed source bootstrap", () => {
     },
   );
 
+  describe("truncated rollout outcomes", () => {
+    /** A completed run holding one complete case and one cut off at the output-token limit. */
+    function withTruncatedCase(change: Record<string, unknown> = {}) {
+      const { source, review } = fixture("harvested");
+      if (!("runs" in source) || !source.runs) throw new Error("missing runs");
+      const outcomes: Record<string, unknown>[] = source.runs[0].outcomes;
+      outcomes.push({
+        id: "cut-off",
+        prompt: "A long request",
+        output: "An answer that stops mid",
+        status: "truncated",
+        output_token_limit: { max_output_tokens: 8192, provider_stop_reason: "max_tokens" },
+        ...change,
+      });
+      const label = (items: { id: string; expectation: string }[]) => ({
+        ...review,
+        sourceHash: hashValue(source),
+        items,
+      });
+      return { source, label };
+    }
+    const complete = { id: "run-1:case", expectation: "Explicit expected behavior" };
+    const cutOff = { id: "run-1:cut-off", expectation: "Looks complete to a reviewer" };
+
+    it("harvests the complete cases of a run and leaves the truncated one out", () => {
+      const { source, label } = withTruncatedCase();
+      const set = bootstrapReviewedSource(doc, source, label([complete]), "harvested", opts);
+      expect(set.items.map((item) => item.provenance?.sourceItemId)).toEqual(["run-1:case"]);
+    });
+
+    it("refuses a review label that names a truncated case, saying why", () => {
+      const { source, label } = withTruncatedCase();
+      expect(() =>
+        bootstrapReviewedSource(doc, source, label([complete, cutOff]), "harvested", opts),
+      ).toThrow(/run-1:cut-off is a truncated rollout outcome/);
+    });
+
+    it("treats the truncated status alone as truncated", () => {
+      const { source, label } = withTruncatedCase({ output_token_limit: undefined });
+      expect(() =>
+        bootstrapReviewedSource(doc, source, label([cutOff]), "harvested", opts),
+      ).toThrow(/truncated rollout outcome/);
+    });
+
+    it("refuses a completed outcome that still carries an output-token limit", () => {
+      const { source, label } = withTruncatedCase({ status: "completed" });
+      expect(() =>
+        bootstrapReviewedSource(doc, source, label([complete]), "harvested", opts),
+      ).toThrow(/incomplete rollout outcome/);
+    });
+
+    it("refuses a truncated case whose id repeats a complete case", () => {
+      const { source, label } = withTruncatedCase({ id: "case" });
+      expect(() =>
+        bootstrapReviewedSource(doc, source, label([complete]), "harvested", opts),
+      ).toThrow(/duplicate source item/);
+    });
+
+    it("refuses a truncated case with no retained output", () => {
+      const { source, label } = withTruncatedCase({ output: undefined });
+      expect(() =>
+        bootstrapReviewedSource(doc, source, label([complete]), "harvested", opts),
+      ).toThrow(/incomplete rollout outcome/);
+    });
+  });
+
   it.each([null, [], {}, { schema: "wrong" }])("refuses malformed source %j", (source) => {
     expect(() =>
       bootstrapReviewedSource(doc, source, fixture("golden").review, "golden", opts),

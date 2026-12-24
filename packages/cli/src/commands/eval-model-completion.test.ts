@@ -251,3 +251,31 @@ it.each([true, false])(
     expect(log.mock.calls.length > 0).toBe(!json);
   },
 );
+
+it("retains a completed run's output-limit case as truncated, not completed", () => {
+  const input = fixture();
+  input.opts = { json: true, rolloutFile: "rollout.json" };
+  const limit = { max_output_tokens: 8192, provider_stop_reason: "max_tokens" };
+  input.outcomes = [
+    ...input.outcomes,
+    {
+      ...input.outcomes[0],
+      test_case_id: "case-2",
+      output: { ...input.outcomes[0].output, text: "cut off mid", output_token_limit: limit },
+    },
+  ];
+  recordEvaluatedModelCompletion(input);
+  expect(input.retainedRollouts).toHaveLength(1);
+  expect(input.retainedRollouts[0].status).toBe("completed");
+  expect(input.retainedRollouts[0].outcomes).toEqual([
+    { id: "case-1", prompt: "original prompt", output: "original response", status: "completed" },
+    {
+      id: "case-2",
+      prompt: "original prompt",
+      output: "cut off mid",
+      status: "truncated",
+      output_token_limit: limit,
+    },
+  ]);
+  expect(state(input)).toMatchObject({ status: "completed" });
+});

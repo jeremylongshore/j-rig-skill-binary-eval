@@ -75,6 +75,7 @@ export {
   PROVIDER_REGISTRY,
   AUTO_PICK_ORDER,
   resolveProvider,
+  resolveAnthropicMessagesUrl,
   NoProviderError,
   type ProviderEntry,
   type ProviderFormat,

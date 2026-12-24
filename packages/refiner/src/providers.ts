@@ -33,7 +33,8 @@ export interface ProviderEntry {
   readonly name: string;
   /**
    * Base URL. For `openai` format this is the Chat-Completions base (no trailing
-   * `/chat/completions`); for `anthropic` format this is the Messages endpoint.
+   * `/chat/completions`); for `anthropic` format this is the default Messages
+   * endpoint, which `ANTHROPIC_BASE_URL` replaces at resolution time.
    */
   readonly baseUrl: string;
   /** Env var carrying this provider's API key (Bearer / x-api-key). */
@@ -189,6 +190,48 @@ function readEnv(env: NodeJS.ProcessEnv, key: string): string | undefined {
 }
 
 /**
+ * Resolve the Anthropic Messages endpoint from `ANTHROPIC_BASE_URL`, the
+ * variable the official Anthropic SDKs and `j-rig eval` read. Its value is an
+ * API origin (optionally with a path prefix, e.g. a gateway mount) and
+ * `/v1/messages` is appended, so a proxy can sit in front of the API. Unset or
+ * blank keeps the registry default. A value that is not an http(s) URL is
+ * refused rather than silently ignored; the error does not echo the value,
+ * which may carry credentials.
+ *
+ * This MIRRORS `resolveAnthropicMessagesUrl` in `@intentsolutions/jrig-cli`
+ * (which depends on this package, so it cannot be imported here): the same
+ * variable must select the same endpoint for `refine propose` and `j-rig eval`.
+ */
+export function resolveAnthropicMessagesUrl(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const raw = env.ANTHROPIC_BASE_URL?.trim();
+  if (!raw) return PROVIDER_REGISTRY.anthropic.baseUrl;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("ANTHROPIC_BASE_URL must be an absolute http(s) URL");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error("ANTHROPIC_BASE_URL must be an absolute http(s) URL");
+  }
+  return `${stripTrailingSlashes(raw)}/v1/messages`;
+}
+
+/**
+ * Strip trailing `/` characters in linear time. Deliberately NOT `s.replace(/\/+$/,
+ * "")` — that anchored one-or-more quantifier is a polynomial-ReDoS shape when the
+ * input is library-supplied (CodeQL js/polynomial-redos). A backward char-scan is
+ * O(n) with no backtracking.
+ */
+export function stripTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 47 /* '/' */) end--;
+  return end === s.length ? s : s.slice(0, end);
+}
+
+/**
  * Error thrown when no usable provider credential is available. Lists the env
  * vars that were looked for so the operator knows exactly what to set.
  */
@@ -233,8 +276,11 @@ export function resolveProvider(opts: ResolveProviderOptions = {}): ResolvedProv
     return {
       name: entry.name,
       format: entry.format,
-      // Generic LLM_* vars, when set, MAY override a preset's base/model.
-      baseUrl: entry.format === "openai" ? (llmBase ?? entry.baseUrl) : entry.baseUrl,
+      // Generic LLM_* vars, when set, MAY override an OpenAI-compatible
+      // preset's base/model. LLM_BASE_URL is a Chat-Completions base, so the
+      // Anthropic entry takes its endpoint from ANTHROPIC_BASE_URL instead.
+      baseUrl:
+        entry.format === "openai" ? (llmBase ?? entry.baseUrl) : resolveAnthropicMessagesUrl(env),
       apiKey: key,
       defaultModel: llmModel ?? entry.defaultModel,
     };

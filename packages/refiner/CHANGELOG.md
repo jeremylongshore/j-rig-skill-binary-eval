@@ -46,6 +46,18 @@
 
 ### Fixed
 
+- `refine bootstrap --harvest-file` no longer risks treating a cut-off answer as
+  a complete one (bd_000-projects-g0ziy.8.6). A rollout outcome exported with
+  status `truncated` is never a harvest candidate: the run's complete cases stay
+  usable, a review label naming the truncated case is refused with a message
+  that says so, and a `completed` outcome that still carries
+  `output_token_limit` is refused as inconsistent.
+- The Anthropic proposer honours `ANTHROPIC_BASE_URL` (an API origin;
+  `/v1/messages` is appended), the same variable and rule as `j-rig eval`.
+  `resolveProvider` applies it and the new exported
+  `resolveAnthropicMessagesUrl()` exposes the rule. Unset, the endpoint is
+  unchanged; a value that is not an `http(s)` URL is refused without being
+  echoed. `LLM_BASE_URL` still applies to OpenAI-compatible providers only.
 - Bind scoring to the supplied frozen document and eval-set content instead of
   labeling a default directory evaluation with unrelated hashes. Validate input
   identity, explicit item expectations, and complete real-provider scorecards.

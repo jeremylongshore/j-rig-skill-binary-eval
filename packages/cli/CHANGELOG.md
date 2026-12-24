@@ -40,6 +40,18 @@
   are unchanged; `eval`, `eval-batch`, `check` and `validate` now print a
   warning on stderr, and `validate --json` lists it under `warnings` (the key is
   present only when there is a warning).
+- **`eval --rollout-file` no longer exports a cut-off answer as `completed`**
+  (bd_000-projects-g0ziy.8.6). A functional case whose output stopped at the
+  output-token limit, in a run that otherwise completed, is now exported with
+  outcome status `truncated` plus an additive `output_token_limit`
+  (`max_output_tokens`, `provider_stop_reason`). Complete, failed and timed-out
+  outcomes keep their exact shape, and the run and export statuses are
+  unchanged. Readers that only know the earlier statuses refuse `truncated`.
+  The marker follows the recorded limit, which today is set on the Anthropic
+  execution path only.
+- `scaffold-spec --draft` on the Anthropic provider now calls the endpoint
+  configured by `ANTHROPIC_BASE_URL`, like `j-rig eval` (through the Refiner
+  provider registry).
 - `--execution-reasoning-effort none` now takes effect on MiniMax. That
   endpoint ignores `reasoning_effort`, so the value was recorded in evidence
   without being applied; it is now sent as `thinking: {"type": "disabled"}`.

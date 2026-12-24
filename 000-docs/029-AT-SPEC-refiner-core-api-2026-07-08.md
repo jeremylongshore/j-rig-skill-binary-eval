@@ -546,6 +546,8 @@ time, explicit expectations, and source completion. Harvested sources come from
 functional observations. Golden traces are human-nominated. Outputs never become
 expected labels implicitly. A review selects a nonempty subset of unique source
 cases; foreign, missing, duplicated, failed, stub, or unreviewed input is refused.
+A rollout outcome with status `truncated` (output stopped at the output-token
+limit) is never a candidate, and a review label naming one is refused.
 The README defines the versioned input schemas and exact CLI examples.
 
 The bootstrap CLI persists both source objects and the set immutably. The default
