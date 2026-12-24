@@ -299,7 +299,9 @@ checks `tool_called`, `tool_not_called`, `order_before`, `file_exists` and
   `failed` (`budget_exhausted`), exit 3. Never sign it as an `error` row.
   Exception: a stop whose `cause` is a provider failure (the failed call made
   `max_usd`/`max_tokens` unenforceable) is reported as that failure (signed
-  `error`, exit 2). `max_wall_ms` aborts the in-flight call via AbortSignal.
+  `error`, exit 2). `max_wall_ms` aborts the in-flight call via AbortSignal
+  (a completion, every request of a batch, a claude-code case and its
+  subprocess); that abort is still the budget stop, never a case failure.
 - **Rates** in `MODEL_RATES_USD_PER_MTOK` carry a source and read date; refresh
   both together and never guess a price (unknown stays `null`; `max_usd` then
   fails closed). `claude-code/*` usage is API-equivalent, `billed: false`.

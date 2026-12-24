@@ -64,8 +64,25 @@ file is called unpriced; a priced model with a failed call is not.
 caller's own signal). A hung call is aborted at the limit instead of running
 until the HTTP client's own timeout, and the stop is `max_wall_ms` with the
 reason `the in-flight call was aborted`, even when the aborted call also left
-`max_usd` unenforceable. The claude-code execution provider keeps its own
-per-case timeout and is only checked before each case.
+`max_usd` unenforceable.
+
+The same signal covers the two other guarded call shapes:
+
+- **A batch.** Every request of `Provider.batch` carries the signal (combined
+  with that request's own). A batch reports per-request failures in-band, so
+  after the limit has fired a failed entry is the `max_wall_ms` stop and the
+  whole batch is refused with it; it is never returned as a result to grade.
+  Before the limit, in-band failures are returned unchanged and the first one
+  is recorded as the run's failure cause, exactly like a thrown one.
+- **A claude-code case.** The execution provider takes the signal as an
+  `execute` option. When it fires, the agent's process group is killed the same
+  way as at the per-case timeout (SIGTERM, then SIGKILL after 2 s) and the case
+  rejects: there is no output and no truncated trajectory to grade. The launch
+  is settled as `interrupted` with unknown usage. The per-case
+  `--claude-code-timeout-ms` is unchanged and still applies when it is the
+  shorter of the two; reaching it is a case failure (`037`), reaching
+  `max_wall_ms` is a budget stop. The stop is reported once the process group
+  has exited, so it can trail the limit by the kill grace.
 
 ### Clean stop
 
@@ -146,7 +163,13 @@ figure, so a subscription run is capped at list price too.
   against a local fault fixture: 402, 5xx, oversize response under `--max-usd`
   each report their own cause (exit 2); a hung call is aborted at
   `--max-wall-ms` (exit 3). `budget.test.ts` covers the wall-clock abort with
-  fake timers and the recorded failure cause.
+  fake timers and the recorded failure cause, for a completion, a stream, a
+  batch and an execution-provider case.
+- `packages/cli/src/providers/claude-code.test.ts` and
+  `packages/cli/src/commands/eval-subscription.e2e.test.ts`: a hung agent (the
+  executable fixture, never live Claude Code) is killed at the remaining
+  `max_wall_ms`; the built CLI exits 3 with a `max_wall_ms` stop and no
+  verdict instead of signing a case-timeout `error` row.
 
 ## Usage completeness repair (214c.18)
 

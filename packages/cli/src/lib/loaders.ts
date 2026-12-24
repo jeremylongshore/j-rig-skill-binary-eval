@@ -13,15 +13,59 @@ import {
 } from "@j-rig/core";
 
 /**
+ * Things a valid spec declares that it cannot actually test. These are
+ * warnings, never refusals: the spec still loads unchanged and its results are
+ * the same as before; the author is only told the declaration is vacuous.
+ *
+ * `trigger_thresholds.min_recall` with no `should_trigger` case: recall is
+ * TP / (TP + FN), and with no positive case it is 1 by convention, so the
+ * threshold is met whatever the router does.
+ */
+export function evalSpecWarnings(
+  spec: Pick<SkillEvalSpec, "trigger_thresholds" | "test_cases">,
+): string[] {
+  const warnings: string[] = [];
+  const minRecall = spec.trigger_thresholds?.min_recall;
+  if (
+    minRecall !== undefined &&
+    !spec.test_cases.some((tc) => tc.trigger_expectation === "should_trigger")
+  ) {
+    warnings.push(
+      `trigger_thresholds.min_recall ${minRecall} cannot be tested: no test case has ` +
+        "trigger_expectation: should_trigger, so recall is 1 by convention and the threshold " +
+        "is met vacuously. Add a should_trigger case or remove min_recall.",
+    );
+  }
+  return warnings;
+}
+
+const warnedSpecs = new Set<string>();
+
+/** Default warning sink: stderr (never stdout, which may be `--json`), once per file. */
+function warnOnStderr(message: string, filePath: string): void {
+  const key = `${filePath}\n${message}`;
+  if (warnedSpecs.has(key)) return;
+  warnedSpecs.add(key);
+  process.stderr.write(`Warning: eval spec ${filePath}: ${message}\n`);
+}
+
+/**
  * Loads and validates an eval spec YAML file.
  *
  * Resolution order:
  * 1. `specPath` — used verbatim when provided.
  * 2. `skillDir` — searches for `eval-spec.yaml` then `eval-spec.yml`.
  *
- * Throws with a descriptive message on missing file or schema violation.
+ * Throws with a descriptive message on missing file or schema violation. A
+ * valid spec that declares something it cannot test (see
+ * {@link evalSpecWarnings}) still loads; each warning goes to `onWarning`
+ * (default: stderr, once per file per process).
  */
-export function loadSkillEvalSpec(specPath?: string, skillDir?: string): SkillEvalSpec {
+export function loadSkillEvalSpec(
+  specPath?: string,
+  skillDir?: string,
+  onWarning: (message: string, filePath: string) => void = warnOnStderr,
+): SkillEvalSpec {
   let filePath: string;
 
   if (specPath) {
@@ -45,6 +89,7 @@ export function loadSkillEvalSpec(specPath?: string, skillDir?: string): SkillEv
     const msgs = result.errors.map((e) => `  ${e.path}: ${e.message}`).join("\n");
     throw new Error(`Invalid eval spec:\n${msgs}`);
   }
+  for (const warning of evalSpecWarnings(result.data)) onWarning(warning, filePath);
   return result.data;
 }
 

@@ -40,6 +40,12 @@
  * exhausts a budget is NOT completed: it carries an error, is never judged,
  * and the run is signed `error` (000-docs/037), because grading a truncated
  * trajectory would let `tool_not_called` pass on a run that was cut short.
+ *
+ * Abort: `execute` also takes an AbortSignal. When it fires the process group
+ * is killed the same way and `execute` REJECTS (no output to grade). The eval
+ * budget passes its `max_wall_ms` signal here, so a hung agent ends at the
+ * run's remaining wall-clock budget and is reported as that budget stop, not
+ * as a per-case timeout (000-docs/047).
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -430,6 +436,19 @@ interface RunOutcome {
   stop: TrajectoryStop;
   stderrTail: string;
   refusal?: string;
+  /** The caller's signal ended the run; `execute` rejects instead of returning it. */
+  aborted?: true;
+}
+
+/** The rejection for a run its caller aborted: an interruption, never skill behavior. */
+function abortedError(signal: AbortSignal): ProviderError {
+  const reason: unknown = signal.reason;
+  return new ProviderError({
+    category: "network_timeout",
+    providerName: CLAUDE_CODE_PROVIDER_NAME,
+    message: `claude-code run aborted: ${reason instanceof Error ? reason.message : String(reason)}`,
+    originalError: reason,
+  });
 }
 
 export class ClaudeCodeExecutionProvider implements ExecutionProvider {
@@ -450,9 +469,10 @@ export class ClaudeCodeExecutionProvider implements ExecutionProvider {
   async execute(
     prompt: string,
     context: ExecutionContext,
-    options?: { timeout_ms?: number; model?: string; temperature?: number },
+    options?: { timeout_ms?: number; model?: string; temperature?: number; signal?: AbortSignal },
   ): Promise<ExecutionOutput & { meta: ExecutionMeta }> {
     const o = this.#o;
+    const signal = options?.signal;
     const env = o.env ?? process.env;
     const timeoutMs = Math.min(
       o.timeoutMs ?? CLAUDE_CODE_DEFAULTS.timeoutMs,
@@ -485,10 +505,12 @@ export class ClaudeCodeExecutionProvider implements ExecutionProvider {
         o.maxBudgetUsd ?? CLAUDE_CODE_DEFAULTS.maxBudgetUsd,
       );
       const runEnv = sandboxEnv(env, home);
+      // Already aborted: nothing is launched, so no attempt is recorded.
+      if (signal?.aborted) throw abortedError(signal);
       const finishAttempt = o.onAttempt?.(model);
       let run: RunOutcome;
       try {
-        run = await this.#run(args, ws, runEnv, timeoutMs, maxTurns);
+        run = await this.#run(args, ws, runEnv, timeoutMs, maxTurns, signal);
       } catch (error) {
         finishAttempt?.({ usage: null, reportedModel: null, outcome: "failed" });
         throw error;
@@ -497,6 +519,7 @@ export class ClaudeCodeExecutionProvider implements ExecutionProvider {
       // after the process has already consumed subscription capacity.
       finishAttempt?.(attemptMeasurement(run));
       if (run.refusal) throw new ClaudeCodeRefusedError(run.refusal);
+      if (run.aborted && signal) throw abortedError(signal);
 
       const after = snapshot(ws);
       const manifest = diffManifests(before, after);
@@ -524,12 +547,14 @@ export class ClaudeCodeExecutionProvider implements ExecutionProvider {
     env: NodeJS.ProcessEnv,
     timeoutMs: number,
     maxTurns: number,
+    signal?: AbortSignal,
   ): Promise<RunOutcome> {
     return new Promise((resolve, reject) => {
       const parser = new ClaudeStreamParser(cwd);
       let stderr = "";
       let stop: TrajectoryStop | null = null;
       let refusal: string | undefined;
+      let aborted = false;
       let child: ChildProcess;
       try {
         child = spawn(this.#o.claudeBin ?? "claude", args, {
@@ -561,6 +586,14 @@ export class ClaudeCodeExecutionProvider implements ExecutionProvider {
         }, KILL_GRACE_MS);
       };
       const wall = setTimeout(() => terminate("timeout"), timeoutMs);
+      // The listener is removed once the process settles. An abort while the
+      // group is already being killed for another reason still rejects the
+      // run: the caller gave up on it, so there is nothing to grade.
+      const onAbort = (): void => {
+        aborted = true;
+        terminate("timeout");
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
       child.stdout!.setEncoding("utf8");
       child.stdout!.on("data", (chunk: string) => {
         parser.push(chunk);
@@ -581,6 +614,7 @@ export class ClaudeCodeExecutionProvider implements ExecutionProvider {
         if (settled) return;
         settled = true;
         clearTimeout(wall);
+        signal?.removeEventListener("abort", onAbort);
         if (killTimer) clearTimeout(killTimer);
         if (drainTimer) clearTimeout(drainTimer);
         // Usually a failed spawn (no pid, so a no-op); otherwise never leave a live group behind.
@@ -600,6 +634,7 @@ export class ClaudeCodeExecutionProvider implements ExecutionProvider {
         if (settled) return;
         settled = true;
         clearTimeout(wall);
+        signal?.removeEventListener("abort", onAbort);
         if (killTimer) clearTimeout(killTimer);
         if (drainTimer) clearTimeout(drainTimer);
         const parsed = parser.finish();
@@ -616,6 +651,7 @@ export class ClaudeCodeExecutionProvider implements ExecutionProvider {
           stop: final,
           stderrTail: stderr,
           ...(refusal ? { refusal } : {}),
+          ...(aborted ? { aborted } : {}),
         });
       };
       child.on("close", finish);

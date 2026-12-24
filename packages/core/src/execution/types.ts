@@ -126,6 +126,13 @@ export interface ExecutionProvider {
        * spec overrides via `execution_temperature`).
        */
       temperature?: number;
+      /**
+       * Abort signal for the whole execution. A provider that runs something
+       * long-lived (an agent subprocess) MUST stop it and reject when this
+       * fires; the eval budget uses it to end a case at `max_wall_ms`. A
+       * single-completion provider is already bounded through its `Provider`.
+       */
+      signal?: AbortSignal;
     },
   ): Promise<ExecutionOutput & { meta: ExecutionMeta }>;
 }

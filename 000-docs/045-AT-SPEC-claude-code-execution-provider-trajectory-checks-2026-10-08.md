@@ -93,6 +93,12 @@ model's row is signed `error` under the infrastructure-failure rule (`037`).
 Grading a truncated trajectory would let `tool_not_called` pass on a run that
 was cut short.
 
+The run's own `max_wall_ms` (`--max-wall-ms` or the spec `budget:`, spec `047`)
+is a different limit with a different meaning. When it is reached while a case
+is running, the same process-group kill runs, but the case rejects instead of
+returning a truncated trajectory, and the run ends as a budget stop (no verdict,
+no bundle row, exit 3), not as an `error` row.
+
 ### 4. Trajectory
 
 `ExecutionOutput.trajectory` (`j-rig/trajectory/v1`, `packages/core/src/execution/trajectory.ts`):

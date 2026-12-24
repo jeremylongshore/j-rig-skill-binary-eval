@@ -16,8 +16,9 @@
  * samples). The eval command checks the latch at phase boundaries and stops
  * cleanly: no verdict, no Evidence Bundle row, the stop recorded on the run.
  *
- * `max_wall_ms` also aborts an in-flight call: each guarded call runs under an
- * AbortSignal that fires at the limit. A failed call leaves its usage unknown,
+ * `max_wall_ms` also aborts an in-flight call: each guarded call (a completion,
+ * every request of a batch, a claude-code case and its subprocess) runs under
+ * an AbortSignal that fires at the limit. A failed call leaves its usage unknown,
  * so `max_usd`/`max_tokens` become unenforceable; the guard records the first
  * provider failure and the stop carries it as `cause`, so the eval reports the
  * failure itself (000-docs/037) instead of masking it (000-docs/047).
@@ -436,13 +437,46 @@ export class BudgetGuardedProvider implements Provider {
     return this.#guard(req, (r) => this.#inner.callTool({ ...r, tools: req.tools }));
   }
 
+  /**
+   * Every request of the batch runs under the same wall-clock signal. A batch
+   * reports per-request failures in-band, so an aborted batch resolves instead
+   * of rejecting: once the limit has fired, a failed entry is the wall-clock
+   * stop (never a provider failure to sign), and before it the first failed
+   * entry is recorded as the run's failure cause, as for a thrown one.
+   */
   async batch(reqs: CompletionRequest[]): Promise<Array<CompletionResult | ProviderError>> {
     this.#budget.assertWithin();
-    return this.#inner.batch(reqs);
+    const wall = this.#budget.wallClockSignal();
+    let results: Array<CompletionResult | ProviderError>;
+    try {
+      results = await this.#inner.batch(
+        wall
+          ? reqs.map((r) => ({
+              ...r,
+              signal: r.signal ? AbortSignal.any([r.signal, wall.signal]) : wall.signal,
+            }))
+          : reqs,
+      );
+    } catch (error) {
+      throw this.#budget.settleFailure(error, wall?.expired() ?? false);
+    } finally {
+      wall?.dispose();
+    }
+    const failed = results.find(isProviderError);
+    if (failed) {
+      const settled = this.#budget.settleFailure(failed, wall?.expired() ?? false);
+      if (settled instanceof BudgetExceededError) throw settled;
+    }
+    return results;
   }
 }
 
-/** The same pre-call guard for an execution provider that is not a `Provider` (claude-code). */
+/**
+ * The same guard for an execution provider that is not a `Provider`
+ * (claude-code): admit, then run the case under the wall-clock signal, so a
+ * hung agent subprocess ends at the remaining `max_wall_ms` instead of at its
+ * own per-case timeout.
+ */
 export class BudgetGuardedExecutionProvider implements ExecutionProvider {
   readonly #inner: ExecutionProvider;
   readonly #budget: RunBudget;
@@ -458,6 +492,17 @@ export class BudgetGuardedExecutionProvider implements ExecutionProvider {
     options?: Parameters<ExecutionProvider["execute"]>[2],
   ): Promise<ExecutionOutput & { meta: ExecutionMeta }> {
     this.#budget.assertWithin();
-    return this.#inner.execute(prompt, context, options);
+    const wall = this.#budget.wallClockSignal(options?.signal);
+    try {
+      return await this.#inner.execute(
+        prompt,
+        context,
+        wall ? { ...options, signal: wall.signal } : options,
+      );
+    } catch (error) {
+      throw this.#budget.settleFailure(error, wall?.expired() ?? false);
+    } finally {
+      wall?.dispose();
+    }
   }
 }

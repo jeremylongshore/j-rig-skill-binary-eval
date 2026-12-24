@@ -24,7 +24,7 @@ import {
   type ClaudeCodeProviderOptions,
 } from "./claude-code.js";
 import { EvalCostMeter } from "./cost-tracking.js";
-import { RunBudget, BudgetGuardedExecutionProvider } from "./budget.js";
+import { RunBudget, BudgetExceededError, BudgetGuardedExecutionProvider } from "./budget.js";
 import { resolveClaudeCodeSettings } from "../commands/eval.js";
 import {
   detectInfrastructureFailure,
@@ -679,5 +679,111 @@ describe("subscription attempt accounting", () => {
     ).rejects.toThrow("intent storage failed");
     expect(observer).toHaveBeenCalledExactlyOnceWith("haiku");
     expect(jRigTempDirs()).toHaveLength(0);
+  });
+});
+
+// bd_000-projects-g0ziy.8.7: a hung agent must end at the run's remaining
+// max_wall_ms as a budget stop, not at its own (much longer) per-case timeout.
+describe("abort signal and the run's wall-clock budget", () => {
+  // Well beyond every abort below. On code that ignores the signal the run
+  // resolves here as an ordinary case timeout instead of rejecting.
+  const CASE_TIMEOUT_MS = 3_000;
+  const settle = (run: Promise<unknown>): Promise<unknown> =>
+    run.then(
+      () => "resolved",
+      (error: unknown) => error,
+    );
+
+  it("kills a hung agent when its signal aborts and rejects instead of returning output", async () => {
+    const controller = new AbortController();
+    const run = settle(
+      provider({ timeoutMs: CASE_TIMEOUT_MS }).execute("HANG", ctx(), {
+        signal: controller.signal,
+      }),
+    );
+    setTimeout(() => controller.abort(new Error("caller gave up")), 300);
+    const error = await run;
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(error).toMatchObject({
+      category: "network_timeout",
+      providerName: "claude-code",
+      message: "claude-code run aborted: caller gave up",
+    });
+    expect(jRigTempDirs()).toHaveLength(0);
+  });
+
+  it("ends a hung agent at the remaining max_wall_ms as a budget stop, not a case timeout", async () => {
+    const meter = new EvalCostMeter();
+    meter.phase = "execution";
+    const execution = provider({
+      timeoutMs: CASE_TIMEOUT_MS,
+      onAttempt: (model) => {
+        const id = meter.begin(model, "claude-code");
+        return (m) => meter.finish(id, m.usage, m.outcome, m.reportedModel ?? undefined);
+      },
+    });
+    let spentMs = 0;
+    const budget = new RunBudget(
+      { max_wall_ms: 60_000 },
+      { max_wall_ms: "run" },
+      () => Date.now() + spentMs,
+    );
+    budget.attach(meter, "haiku");
+    const guarded = new BudgetGuardedExecutionProvider(execution, budget);
+    // 59.6 s of the 60 s budget is already spent when the case starts, so the
+    // agent gets the remaining 400 ms and not a fresh 60 s.
+    spentMs = 59_600;
+    const error = await settle(guarded.execute("HANG", ctx()));
+    expect(error).toBeInstanceOf(BudgetExceededError);
+    expect(budget.stop).toMatchObject({
+      limit: "max_wall_ms",
+      max: 60_000,
+      source: "run",
+      phase: "execution",
+      reason: expect.stringMatching(/the in-flight call was aborted/),
+    });
+    expect(budget.stop!.observed).toBeGreaterThanOrEqual(60_000);
+    // A wall-clock stop is not a provider failure: no cause to sign as an `error` row.
+    expect(budget.stop?.cause).toBeUndefined();
+    // The launch is settled as interrupted with unknown usage; nothing stays in flight.
+    expect(meter.pendingCalls).toBe(0);
+    expect(meter.report().usage_evidence.calls).toHaveLength(1);
+    expect(meter.report().usage_evidence.calls[0]).toMatchObject({
+      outcome: "interrupted",
+      usage: null,
+    });
+    // Latched: the next case is refused without launching anything.
+    await expect(guarded.execute("ENV", ctx())).rejects.toBeInstanceOf(BudgetExceededError);
+    expect(meter.report().total.calls).toBe(1);
+    expect(jRigTempDirs()).toHaveLength(0);
+  });
+
+  it.each([
+    { reason: new Error("already over"), text: "already over" },
+    { reason: "stopped by the operator", text: "stopped by the operator" },
+  ])("launches nothing for a signal that is already aborted ($text)", async ({ reason, text }) => {
+    const onAttempt = vi.fn();
+    const controller = new AbortController();
+    controller.abort(reason);
+    const error = await settle(
+      provider({ timeoutMs: 1_000, onAttempt }).execute("HANG", ctx(), {
+        signal: controller.signal,
+      }),
+    );
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(error).toMatchObject({ message: `claude-code run aborted: ${text}` });
+    expect(onAttempt).not.toHaveBeenCalled();
+    expect(jRigTempDirs()).toHaveLength(0);
+  });
+
+  it("leaves a run that finishes before any abort untouched", async () => {
+    const controller = new AbortController();
+    const out = await provider().execute("FIXTURE write-receipt", ctx(), {
+      signal: controller.signal,
+    });
+    expect(out.trajectory?.stop).toBe("completed");
+    expect(out.error).toBeUndefined();
+    // A late abort has nothing left to stop and nothing to reject.
+    controller.abort();
   });
 });
