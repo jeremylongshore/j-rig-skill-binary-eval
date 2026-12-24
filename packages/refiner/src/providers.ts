@@ -216,7 +216,19 @@ export function resolveAnthropicMessagesUrl(
   if (url.protocol !== "https:" && url.protocol !== "http:") {
     throw new Error("ANTHROPIC_BASE_URL must be an absolute http(s) URL");
   }
-  return `${raw.replace(/\/+$/, "")}/v1/messages`;
+  return `${stripTrailingSlashes(raw)}/v1/messages`;
+}
+
+/**
+ * Strip trailing `/` characters in linear time. Deliberately NOT `s.replace(/\/+$/,
+ * "")` — that anchored one-or-more quantifier is a polynomial-ReDoS shape when the
+ * input is library-supplied (CodeQL js/polynomial-redos). A backward char-scan is
+ * O(n) with no backtracking.
+ */
+export function stripTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 47 /* '/' */) end--;
+  return end === s.length ? s : s.slice(0, end);
 }
 
 /**

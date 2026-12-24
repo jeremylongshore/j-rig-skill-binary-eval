@@ -41,7 +41,7 @@ import type {
   RefinerStrategy,
 } from "@intentsolutions/refiner-core";
 import type { EditProposal } from "@intentsolutions/refiner-core";
-import { PROVIDER_REGISTRY, type ResolvedProvider } from "./providers.js";
+import { PROVIDER_REGISTRY, stripTrailingSlashes, type ResolvedProvider } from "./providers.js";
 import { readCompletionMeasurement, type MeasuredCompletion } from "./completion-usage.js";
 
 /** Tiers a propose() pass may run on (Anthropic path). `opus` is intentionally absent (AC-5). */
@@ -397,18 +397,6 @@ export class OpenAICompatCompletionClient implements CompletionClient {
       measurement: readCompletionMeasurement(res.json, "openai"),
     };
   }
-}
-
-/**
- * Strip trailing `/` characters in linear time. Deliberately NOT `s.replace(/\/+$/,
- * "")` — that anchored one-or-more quantifier is a polynomial-ReDoS shape when the
- * input is library-supplied (CodeQL js/polynomial-redos). A backward char-scan is
- * O(n) with no backtracking.
- */
-function stripTrailingSlashes(s: string): string {
-  let end = s.length;
-  while (end > 0 && s.charCodeAt(end - 1) === 47 /* '/' */) end--;
-  return end === s.length ? s : s.slice(0, end);
 }
 
 /** Pull `choices[0].message.content` from an OpenAI Chat Completions response. */
