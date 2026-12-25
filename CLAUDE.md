@@ -370,7 +370,7 @@ The original 10 build epics (foundation through team product) are historical. Se
 
 - Commit messages: `<type>(<scope>): <subject>` (conventional commits)
 - Branch naming: `feature/`, `fix/`, `docs/`
-- Doc filing: `000-docs/` with v4 naming convention (`NNN-CC-CODE-description.md`)
+- Doc filing: `000-docs/` with the `NNN-CC-CODE-description.md` naming convention. The `doc-filing` check (`.github/workflows/doc-filing.yml`) fails a pull request that adds a non-compliant document. The legacy names in `000-docs/.filing-baseline.json` are frozen as they are and that list only shrinks. A new document's description is at most four words, and a date suffix counts toward them.
 - Releases: tag-triggered, no auto-bump. For a repo-level GitHub Release, an engineer opens a PR bumping the **root** `package.json#version` + CHANGELOG, merges to main, then tags from main HEAD; `.github/workflows/release.yml` builds the Release on a `v*.*.*` tag and **verifies the tag matches the root `package.json#version`** (the previous auto-bump-on-push-to-main logic was removed). The published **CLI** follows a separate flow: bump `packages/cli/package.json#version`, then tag `jrig-cli-v*.*.*` (`publish-jrig-cli.yml`; see "Cut a release" above).
 
 ## Drafting eval specs
