@@ -34,6 +34,8 @@ const graderV2 = GraderDefinitionSchema.parse({
   ],
 }) as DeterministicGraderDefinition;
 
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
 const completed = (status: RunnerResult["status"] = "completed"): RunnerResult => ({
   status,
   stdout: "The answer is 4 because arithmetic.",
@@ -104,6 +106,38 @@ describe("immutable Grades", () => {
     expect(getGradesForRun(database, rawRunId)).toHaveLength(2);
     expect(first.grade.grader_version).toBe("1.0.0");
     expect(second.grade.grader_version).toBe("2.0.0");
+  });
+
+  it("stamps each Grade with a real UTC creation time and lists the newest first", () => {
+    const first = createGrade(database, evaluateWithGrader(rawRunId, completed().stdout, graderV1));
+    const second = createGrade(
+      database,
+      evaluateWithGrader(rawRunId, completed().stdout, graderV2),
+    );
+
+    for (const { grade } of [first, second]) {
+      expect(grade.created_at).toMatch(ISO_UTC);
+      expect(new Date(grade.created_at).toISOString()).toBe(grade.created_at);
+    }
+    expect(getGradesForRun(database, rawRunId).map((grade) => grade.id)).toEqual([
+      second.grade.id,
+      first.grade.id,
+    ]);
+  });
+
+  it("orders Grades by insertion when their creation times are identical", () => {
+    const first = createGrade(database, evaluateWithGrader(rawRunId, completed().stdout, graderV1));
+    const second = createGrade(
+      database,
+      evaluateWithGrader(rawRunId, completed().stdout, graderV2),
+    );
+    // Rows written before creation times were recorded all hold this text.
+    database.sqlite.prepare("UPDATE grades SET created_at = ?").run("(datetime('now'))");
+
+    expect(getGradesForRun(database, rawRunId).map((grade) => grade.id)).toEqual([
+      second.grade.id,
+      first.grade.id,
+    ]);
   });
 
   it("refuses to grade a runner failure", () => {

@@ -57,4 +57,12 @@ describe("reevaluation scheduling", () => {
     expect(needsReevaluation(twoWeeks, 7)).toBe(true);
     expect(needsReevaluation(twoWeeks, 30)).toBe(false);
   });
+
+  it.each(["(datetime('now'))", "", "not a date"])(
+    "treats the unreadable timestamp %j as stale, never as current",
+    (timestamp) => {
+      expect(needsReevaluation(timestamp, 30)).toBe(true);
+      expect(needsReevaluation(timestamp, 100_000)).toBe(true);
+    },
+  );
 });

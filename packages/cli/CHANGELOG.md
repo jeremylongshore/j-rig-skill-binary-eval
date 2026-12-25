@@ -20,6 +20,24 @@
 
 ### Fixed
 
+- **Runs and Grades now record when they were created, and `j-rig drift` no
+  longer reports a skill as current when it cannot read the last run's age**
+  (bd_000-projects-g0ziy.8.8). Every row in `skill_versions`, `runs`,
+  `raw_runs`, `raw_run_artifacts`, `grades` and `artifacts` stored the literal
+  text `(datetime('now'))` in `created_at` instead of a time. `j-rig drift`
+  read that text as the last evaluation time, could not compute an age, and
+  printed `stale: false` with `daysAgo: null` for every skill, however old its
+  last run. New rows carry an ISO-8601 UTC timestamp. For a run written before
+  this fix, `drift` uses the run's completion or start time; when none can be
+  read it reports `stale: true`, `lastEval: null` and an additive
+  `ageUnknown: true`. Existing rows are not rewritten. Regrade history
+  (`getGradesForRun`) and the raw-run listing now return newest first by
+  insertion when creation times are equal, and `j-rig report` prints `unknown`
+  instead of a fragment of that text.
+- **`j-rig drift --max-age` is read as a decimal number of days.** The option
+  parser received the default (30) as its number base, so `--max-age 45` meant
+  125 days and a non-numeric value disabled the check. Values that are not a
+  whole number of days are now refused.
 - **`--max-wall-ms` now also ends a hung Claude Code run and a hung batch call**
   (bd_000-projects-g0ziy.8.7). With `--execution-provider claude-code`, a hung
   `claude -p` subprocess ran to its own per-case timeout (300 s by default) and

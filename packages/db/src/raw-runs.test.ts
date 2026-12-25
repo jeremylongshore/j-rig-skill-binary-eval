@@ -6,6 +6,7 @@ import {
   getRawRun,
   getRawRunArtifacts,
   getRawRunByLineage,
+  getRecentRawRuns,
   isRawRunSealed,
   sealRawRun,
   startRawRun,
@@ -99,6 +100,33 @@ describe("raw run ledger", () => {
     ]);
     expect(isRawRunSealed(sealed.status)).toBe(true);
     expect(() => sealRawRun(database, created.id, result("completed"))).toThrow("not running");
+  });
+
+  it("stamps a raw Run and its artifacts with a real UTC creation time", () => {
+    const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+    const created = createRawRun(database, input);
+    startRawRun(database, created.id);
+    sealRawRun(database, created.id, result("completed"));
+
+    expect(created.created_at).toMatch(iso);
+    expect(new Date(created.created_at).toISOString()).toBe(created.created_at);
+    expect(getRawRun(database, created.id)?.created_at).toBe(created.created_at);
+    expect(getRawRunArtifacts(database, created.id)[0].created_at).toMatch(iso);
+  });
+
+  it("lists recent raw Runs newest first, by insertion when creation times are identical", () => {
+    const first = createRawRun(database, input);
+    const second = createRawRun(database, { ...input, sample_index: 1 });
+    const third = createRawRun(database, { ...input, sample_index: 2 });
+    // Rows written before creation times were recorded all hold this text.
+    database.sqlite.prepare("UPDATE raw_runs SET created_at = ?").run("(datetime('now'))");
+
+    expect(getRecentRawRuns(database).map((run) => run.id)).toEqual([
+      third.id,
+      second.id,
+      first.id,
+    ]);
+    expect(getRecentRawRuns(database, 1).map((run) => run.id)).toEqual([third.id]);
   });
 
   it("retains runner failures and timeouts as distinct terminal outcomes", () => {

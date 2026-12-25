@@ -42,11 +42,14 @@ export function detectDrift(
 
 /**
  * Check if a skill needs reevaluation based on its last run age.
+ *
+ * A timestamp that cannot be parsed means the age is unknown, and an unknown
+ * age is stale: the check must never report a skill as current when it could
+ * not measure how old the last evaluation is.
  */
 export function needsReevaluation(lastRunTimestamp: string, maxAgeDays: number = 30): boolean {
-  const lastRun = new Date(lastRunTimestamp);
-  const now = new Date();
-  const ageMs = now.getTime() - lastRun.getTime();
-  const ageDays = ageMs / (1000 * 60 * 60 * 24);
+  const lastRunMs = new Date(lastRunTimestamp).getTime();
+  if (Number.isNaN(lastRunMs)) return true;
+  const ageDays = (Date.now() - lastRunMs) / (1000 * 60 * 60 * 24);
   return ageDays > maxAgeDays;
 }
