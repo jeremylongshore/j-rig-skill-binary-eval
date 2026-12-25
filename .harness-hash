@@ -2,6 +2,7 @@
 ce256b940d326b35f83b6c415e557d522467a9fca9f24c7f5a5fabcf922a6aee  .github/workflows/ci.yml
 41d3d9489285a1838b5b6fb0862a772d9192d856d9588133a7f0e14f01b34358  .github/workflows/claim-precheck.yml
 d59865c06edf703661faaed0d41ef8ea3c8a85ac80081272fcc4ce68e155a740  .github/workflows/codeql.yml
+b4ac59de11b34902d769ba7d5c3b308b22197a36aad167f743af2b360eb26166  .github/workflows/doc-filing.yml
 b29b6a73ba94989003d2d14fadf8d71f3d32bc6d4208e861772aa12dda3b096e  .github/workflows/doc-quality.yml
 45661f48bc39990cd2e3e122b65f8dfade8e970a36b25f15bae2281f359a9e6f  .github/workflows/lint.yml
 7a9e99cb09fcaac6e7f1a52f42bb53206b5e90bdbf224fdfce0c9101a62d6c06  .github/workflows/nightly-skill-evals.yml
