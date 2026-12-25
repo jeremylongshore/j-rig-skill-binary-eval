@@ -227,9 +227,14 @@ describe("j-rig eval trigger gate (actual CLI)", { timeout: 40000 }, () => {
     const { port } = await fixtureServer({ routeTo: null });
     const run = await runEval(port, []);
     expect(run.exitCode).toBe(0);
-    expect(run.result.trigger_gate).toMatchObject({ status: "advisory", recall: 0 });
+    // The skill was never selected, so precision has nothing to measure.
+    expect(run.result.trigger_gate).toMatchObject({
+      status: "advisory",
+      recall: 0,
+      precision: null,
+    });
     expect(reasons(run)[0]).toMatch(
-      /^trigger recall 0\.00 \/ precision 1\.00 is advisory: the spec declares no trigger_thresholds/,
+      /^trigger recall 0\.00 \/ precision not measured is advisory: the spec declares no trigger_thresholds/,
     );
   });
 
@@ -238,6 +243,62 @@ describe("j-rig eval trigger gate (actual CLI)", { timeout: 40000 }, () => {
     const run = await runEval(port, [], thresholds);
     expect(run.exitCode).toBe(0);
     expect(run.result.trigger_gate).toMatchObject({ status: "pass", recall: 1 });
+  });
+
+  // bd_000-projects-g0ziy.8.9: a threshold no case could test used to read as
+  // `pass` with a ratio of 1. It is now reported as not measured.
+  const withoutShouldTrigger = (spec: Record<string, unknown>): void => {
+    for (const testCase of spec.test_cases as Array<Record<string, unknown>>) {
+      if (testCase.trigger_expectation === "should_trigger") delete testCase.trigger_expectation;
+    }
+  };
+
+  it("does not pass min_recall on a run with no should_trigger case", async () => {
+    const { port } = await fixtureServer({ routeTo: null });
+    const run = await runEval(port, [], (spec) => {
+      withoutShouldTrigger(spec);
+      spec.trigger_thresholds = { min_recall: 0.5 };
+    });
+    expect(run.result.trigger_gate).toEqual({
+      status: "not_measured",
+      min_recall: 0.5,
+      min_precision: null,
+      recall: null,
+      precision: null,
+      blockers: [],
+      warnings: [
+        "trigger_thresholds.min_recall 0.50 was not evaluated: no should_trigger case produced a routing outcome; not enforced",
+      ],
+    });
+    // Not enforced, so it neither blocks nor disappears: the signed row says so.
+    expect(run.exitCode).toBe(0);
+    expect(reasons(run)).toContain(
+      "trigger_thresholds.min_recall 0.50 was not evaluated: no should_trigger case produced a routing outcome; not enforced",
+    );
+    // The load-time warning and the result now say the same thing.
+    expect(run.stderr).toMatch(
+      /^Warning: eval spec .*: trigger_thresholds\.min_recall 0\.5 cannot be tested: .* reports the trigger gate as not_measured\./m,
+    );
+  });
+
+  it("does not pass min_precision when the router never selected the skill", async () => {
+    const { port } = await fixtureServer({ routeTo: null });
+    const run = await runEval(port, [], (spec) => {
+      spec.trigger_thresholds = { min_precision: 0.9 };
+    });
+    expect(run.result.trigger_gate).toMatchObject({
+      status: "not_measured",
+      recall: 0,
+      precision: null,
+      blockers: [],
+      warnings: [
+        "trigger_thresholds.min_precision 0.90 was not evaluated: the skill was never selected, so precision has nothing to measure; not enforced",
+      ],
+    });
+    expect(run.exitCode).toBe(0);
+    expect(reasons(run)).toContain(
+      "trigger_thresholds.min_precision 0.90 was not evaluated: the skill was never selected, so precision has nothing to measure; not enforced",
+    );
   });
 });
 

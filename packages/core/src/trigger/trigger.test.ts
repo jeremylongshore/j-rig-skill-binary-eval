@@ -214,6 +214,39 @@ describe("trigger metrics", () => {
     expect(metrics.false_negative_rate).toBe(0);
   });
 
+  // bd_000-projects-g0ziy.8.9: a case a sibling won used to be left out of
+  // recall, so a skill that lost every should_trigger case reported recall 1.
+  it("counts a should_trigger case won by a sibling against recall", () => {
+    const result = (id: string, outcome: TriggerResult["outcome"]): TriggerResult => ({
+      test_case_id: id,
+      prompt: id,
+      expected: "should_trigger",
+      outcome,
+      selected_skill: null,
+      reasoning: "",
+    });
+    const allLost = computeMetrics([
+      result("1", "sibling_confusion"),
+      result("2", "sibling_confusion"),
+    ]);
+    expect(allLost).toMatchObject({
+      sibling_confusions: 2,
+      false_negatives: 0,
+      recall: 0,
+      false_negative_rate: 1,
+      precision: 1,
+    });
+    const mixed = computeMetrics([
+      result("1", "correct_trigger"),
+      result("2", "sibling_confusion"),
+      result("3", "false_negative"),
+      result("4", "correct_trigger"),
+    ]);
+    expect(mixed.recall).toBe(0.5);
+    expect(mixed.false_negative_rate).toBe(0.5);
+    expect(mixed.precision).toBe(1);
+  });
+
   it("handles empty results", () => {
     const metrics = computeMetrics([]);
     expect(metrics.total_cases).toBe(0);

@@ -119,8 +119,8 @@ describe("validate registered command", () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
-  // bd_000-projects-g0ziy.8.7: min_recall with no should_trigger case is met
-  // vacuously; the spec stays valid and the author is told.
+  // bd_000-projects-g0ziy.8.7: min_recall with no should_trigger case tests
+  // nothing; the spec stays valid and the author is told.
   const vacuousRecall = (): string =>
     readFileSync(fixture("valid/eval-spec.yaml"), "utf8").replaceAll(
       "trigger_expectation: should_trigger",

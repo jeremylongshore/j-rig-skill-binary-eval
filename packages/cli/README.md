@@ -415,9 +415,16 @@ Trigger metrics affect the rollout decision only when the spec declares
 measurement below either threshold is a blocker (`block`, exit 4) named in the
 bundle's `gate_reasons`. Without thresholds they are advisory, and the report
 warns whenever recall or precision is below 1. Each model result carries
-`trigger_gate` (`advisory`, `pass`, `fail` or `not_measured`). A `min_recall`
-on a spec with no `should_trigger` case cannot be tested (recall is 1 by
-convention): the spec still loads, and loading it prints a warning on stderr.
+`trigger_gate` (`advisory`, `pass`, `fail` or `not_measured`).
+
+A threshold whose ratio had nothing to measure is reported as `not_measured`,
+never `pass`: `min_recall` on a run with no `should_trigger` outcome, or
+`min_precision` when the skill was never selected. The ratio is `null`, the
+threshold is not enforced, and a warning naming it goes into the report and the
+bundle's `gate_reasons`. A measured miss on the other threshold still blocks. A
+spec that declares `min_recall` with no `should_trigger` case still loads, and
+loading it prints a warning on stderr. A `should_trigger` case that a sibling
+skill wins counts against recall.
 
 A trigger-provider error follows the existing infrastructure-failure rule:
 `gate_decision: error`, no promotion evidence, failed stored run and exit 2 after

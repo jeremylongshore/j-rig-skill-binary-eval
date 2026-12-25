@@ -14,10 +14,18 @@ export type TriggerMeasurementStatus = "skipped" | "not_applicable" | "complete"
  *
  * - `advisory`: the spec declares no `trigger_thresholds`; trigger metrics are
  *   reported but never change the decision.
- * - `pass` / `fail`: thresholds were declared and the measurement completed;
- *   `fail` blocks release like a blocker criterion.
- * - `not_measured`: thresholds were declared but the trigger layer was skipped
- *   or had no applicable cases, so nothing was enforced (a warning says so).
+ * - `pass` / `fail`: every declared threshold was evaluated against at least
+ *   one case; `fail` blocks release like a blocker criterion.
+ * - `not_measured`: thresholds were declared but at least one could not be
+ *   evaluated and none failed. Either the trigger layer was skipped or had no
+ *   applicable cases, or the ratio had nothing to divide by: recall needs a
+ *   should_trigger case with a routing outcome, precision needs the skill to
+ *   have been selected at least once. Nothing unevaluated is enforced, and a
+ *   warning names it. It is never reported as `pass`: a threshold that
+ *   evaluated nothing has not been met.
+ *
+ * `recall` and `precision` are null whenever that ratio was not measured, so a
+ * conventional 1 from an empty denominator never reads as a result.
  */
 export interface TriggerGate {
   status: "advisory" | "pass" | "fail" | "not_measured";
@@ -32,6 +40,7 @@ export interface TriggerGate {
 }
 
 const fmt = (value: number): string => value.toFixed(2);
+const fmtRatio = (value: number | null): string => (value === null ? "not measured" : fmt(value));
 
 /**
  * Decide the trigger layer's effect on rollout. A declared threshold is a
@@ -45,19 +54,26 @@ export function assessTriggerGate(
   metrics: TriggerMetrics | null,
 ): TriggerGate {
   const measured = status === "complete" && metrics !== null;
+  // A ratio is measured only when it had something to divide by.
+  const recallMeasured =
+    measured && metrics.true_positives + metrics.false_negatives + metrics.sibling_confusions > 0;
+  const precisionMeasured = measured && metrics.true_positives + metrics.false_positives > 0;
   const gate: TriggerGate = {
     status: "advisory",
     min_recall: thresholds?.min_recall ?? null,
     min_precision: thresholds?.min_precision ?? null,
-    recall: measured ? metrics.recall : null,
-    precision: measured ? metrics.precision : null,
+    recall: recallMeasured ? metrics.recall : null,
+    precision: precisionMeasured ? metrics.precision : null,
     blockers: [],
     warnings: [],
   };
   if (!thresholds) {
-    if (measured && (metrics.recall < 1 || metrics.precision < 1)) {
+    if (
+      (gate.recall !== null && gate.recall < 1) ||
+      (gate.precision !== null && gate.precision < 1)
+    ) {
       gate.warnings.push(
-        `trigger recall ${fmt(metrics.recall)} / precision ${fmt(metrics.precision)} is advisory: ` +
+        `trigger recall ${fmtRatio(gate.recall)} / precision ${fmtRatio(gate.precision)} is advisory: ` +
           "the spec declares no trigger_thresholds, so trigger metrics do not change the rollout decision",
       );
     }
@@ -70,16 +86,35 @@ export function assessTriggerGate(
     );
     return gate;
   }
-  if (gate.min_recall !== null && metrics.recall < gate.min_recall) {
-    gate.blockers.push(
-      `trigger recall ${fmt(metrics.recall)} is below min_recall ${fmt(gate.min_recall)}`,
-    );
+  let unevaluated = false;
+  if (gate.min_recall !== null) {
+    if (gate.recall === null) {
+      unevaluated = true;
+      gate.warnings.push(
+        `trigger_thresholds.min_recall ${fmt(gate.min_recall)} was not evaluated: ` +
+          "no should_trigger case produced a routing outcome; not enforced",
+      );
+    } else if (gate.recall < gate.min_recall) {
+      gate.blockers.push(
+        `trigger recall ${fmt(gate.recall)} is below min_recall ${fmt(gate.min_recall)}`,
+      );
+    }
   }
-  if (gate.min_precision !== null && metrics.precision < gate.min_precision) {
-    gate.blockers.push(
-      `trigger precision ${fmt(metrics.precision)} is below min_precision ${fmt(gate.min_precision)}`,
-    );
+  if (gate.min_precision !== null) {
+    if (gate.precision === null) {
+      unevaluated = true;
+      gate.warnings.push(
+        `trigger_thresholds.min_precision ${fmt(gate.min_precision)} was not evaluated: ` +
+          "the skill was never selected, so precision has nothing to measure; not enforced",
+      );
+    } else if (gate.precision < gate.min_precision) {
+      gate.blockers.push(
+        `trigger precision ${fmt(gate.precision)} is below min_precision ${fmt(gate.min_precision)}`,
+      );
+    }
   }
-  gate.status = gate.blockers.length > 0 ? "fail" : "pass";
+  // A miss blocks whatever else went unevaluated. Otherwise an unevaluated
+  // threshold keeps the gate from reading as passed.
+  gate.status = gate.blockers.length > 0 ? "fail" : unevaluated ? "not_measured" : "pass";
   return gate;
 }
