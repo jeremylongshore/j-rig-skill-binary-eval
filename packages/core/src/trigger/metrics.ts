@@ -34,10 +34,16 @@ export function computeMetrics(results: TriggerResult[]): TriggerMetrics {
     }
   }
 
+  // A should_trigger case that went to a sibling is a miss for this skill: it
+  // did not trigger when it should have. It stays counted as a sibling
+  // confusion, so the cause is still distinguishable from a plain miss, and it
+  // counts against recall. Leaving it out let a skill that lost every case to a
+  // sibling report recall 1.
+  const positives = tp + fn + confusions;
   const precision = tp + fp > 0 ? tp / (tp + fp) : 1;
-  const recall = tp + fn > 0 ? tp / (tp + fn) : 1;
+  const recall = positives > 0 ? tp / positives : 1;
   const fpr = fp + tn > 0 ? fp / (fp + tn) : 0;
-  const fnr = fn + tp > 0 ? fn / (fn + tp) : 0;
+  const fnr = positives > 0 ? (fn + confusions) / positives : 0;
 
   return {
     total_cases: results.length,

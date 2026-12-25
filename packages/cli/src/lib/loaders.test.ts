@@ -8,8 +8,8 @@ import { SkillEvalSpecSchema } from "@j-rig/core";
 import { evalSpecWarnings, loadSkillEvalSpec } from "./loaders.js";
 
 // bd_000-projects-g0ziy.8.7: `trigger_thresholds.min_recall` on a spec with no
-// should_trigger case is met vacuously (recall is 1 by convention). Loading it
-// must say so, and must change nothing else.
+// should_trigger case has nothing to measure (bd_000-projects-g0ziy.8.9: the run
+// reports the gate as not_measured). Loading it must say so, and change nothing else.
 const FIXTURE = fileURLToPath(
   new URL("../../../core/fixtures/valid/eval-spec.yaml", import.meta.url),
 );
@@ -50,7 +50,7 @@ const noPositiveCases = (spec: RawSpec): void => {
 };
 
 const MESSAGE =
-  /^trigger_thresholds\.min_recall 0\.8 cannot be tested: no test case has trigger_expectation: should_trigger, so recall is 1 by convention and the threshold is met vacuously\. Add a should_trigger case or remove min_recall\.$/;
+  /^trigger_thresholds\.min_recall 0\.8 cannot be tested: no test case has trigger_expectation: should_trigger, so recall has nothing to measure and the run reports the trigger gate as not_measured\. Add a should_trigger case or remove min_recall\.$/;
 
 describe("loadSkillEvalSpec warnings", () => {
   it("warns when min_recall is declared with zero should_trigger cases, and still loads the spec unchanged", () => {

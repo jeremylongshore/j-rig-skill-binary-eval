@@ -53,11 +53,26 @@
   is reported as the provider failure (signed `error` row, exit 2) and no longer
   as a bare budget stop (exit 3), which is what spec 047 already required.
 - **A `min_recall` that nothing can test is called out when the spec loads.**
-  `trigger_thresholds.min_recall` on a spec with no `should_trigger` case is met
-  vacuously (recall is 1 by convention). Such a spec still loads and its results
-  are unchanged; `eval`, `eval-batch`, `check` and `validate` now print a
-  warning on stderr, and `validate --json` lists it under `warnings` (the key is
-  present only when there is a warning).
+  `trigger_thresholds.min_recall` on a spec with no `should_trigger` case has
+  nothing to measure. Such a spec still loads; `eval`, `eval-batch`, `check` and
+  `validate` now print a warning on stderr, and `validate --json` lists it under
+  `warnings` (the key is present only when there is a warning).
+- **A trigger threshold that evaluated nothing is no longer reported as passed**
+  (bd_000-projects-g0ziy.8.9). Recall and precision default to 1 when they have
+  nothing to divide by, so a declared `min_recall` on a run with no
+  `should_trigger` outcome, or a declared `min_precision` when the skill was
+  never selected, gave `trigger_gate.status: pass`. The status is now
+  `not_measured`, the ratio in `trigger_gate` is `null`, and a warning naming
+  the threshold is carried into the report and `gate_reasons`. The threshold is
+  not enforced, as before; a measured miss on the other threshold still blocks.
+  The advisory warning likewise prints `not measured` in place of a ratio that
+  had no cases.
+- **A `should_trigger` case that a sibling skill wins now counts against
+  recall.** It was recorded as a sibling confusion and left out of the ratio, so
+  a skill that lost every such case to a sibling reported recall 1 and met any
+  `min_recall`. It is still recorded as a sibling confusion, and
+  `false_negative_rate` counts it too. Recall in results can only go down, and
+  only for a spec that declares `siblings` and loses a case to one.
 - **`eval --rollout-file` no longer exports a cut-off answer as `completed`**
   (bd_000-projects-g0ziy.8.6). A functional case whose output stopped at the
   output-token limit, in a run that otherwise completed, is now exported with

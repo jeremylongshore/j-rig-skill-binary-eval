@@ -48,12 +48,22 @@ When it is set and the trigger measurement completed, a recall below
 reported but never change the decision, and whenever recall or precision is
 below 1 the report carries a warning that says so. Declared thresholds are not
 enforced when the trigger layer is skipped (`--no-trigger`) or has no cases with
-a `trigger_expectation`; a warning says so. With no `should_trigger` case,
-recall is 1 by convention, so pair `min_recall` with positive cases. A spec
-that declares `min_recall` with no `should_trigger` case still loads and its
-results are unchanged, but `j-rig eval`, `eval-batch`, `check` and `validate`
-print a warning on stderr when they load it (`validate --json` lists it under
-`warnings`), because that threshold is met whatever the router does.
+a `trigger_expectation`; a warning says so.
+
+A threshold is also not enforced when its ratio had nothing to measure, and it
+is never reported as met. Recall needs at least one `should_trigger` case with a
+routing outcome; precision needs the skill to have been selected at least once.
+In either case the result's `trigger_gate.status` is `not_measured`, the ratio
+is `null`, and a warning naming the threshold is carried into the report and the
+bundle's `gate_reasons`. A measured miss on the other threshold still blocks. So
+pair `min_recall` with positive cases: a spec that declares it with no
+`should_trigger` case still loads, and `j-rig eval`, `eval-batch`, `check` and
+`validate` print a warning on stderr when they load it (`validate --json` lists
+it under `warnings`).
+
+Recall counts every `should_trigger` case that got a routing outcome. A case a
+sibling skill won is recorded as a sibling confusion and counts against recall,
+because the skill did not trigger when it should have.
 
 ### Criterion Schema
 

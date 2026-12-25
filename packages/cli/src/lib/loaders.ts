@@ -14,12 +14,12 @@ import {
 
 /**
  * Things a valid spec declares that it cannot actually test. These are
- * warnings, never refusals: the spec still loads unchanged and its results are
- * the same as before; the author is only told the declaration is vacuous.
+ * warnings, never refusals: the spec still loads unchanged; the author is only
+ * told the declaration tests nothing.
  *
- * `trigger_thresholds.min_recall` with no `should_trigger` case: recall is
- * TP / (TP + FN), and with no positive case it is 1 by convention, so the
- * threshold is met whatever the router does.
+ * `trigger_thresholds.min_recall` with no `should_trigger` case: recall has no
+ * case to divide by, so the threshold is never evaluated. The run reports the
+ * trigger gate as `not_measured`, not `pass`; this tells the author before one.
  */
 export function evalSpecWarnings(
   spec: Pick<SkillEvalSpec, "trigger_thresholds" | "test_cases">,
@@ -32,8 +32,8 @@ export function evalSpecWarnings(
   ) {
     warnings.push(
       `trigger_thresholds.min_recall ${minRecall} cannot be tested: no test case has ` +
-        "trigger_expectation: should_trigger, so recall is 1 by convention and the threshold " +
-        "is met vacuously. Add a should_trigger case or remove min_recall.",
+        "trigger_expectation: should_trigger, so recall has nothing to measure and the run " +
+        "reports the trigger gate as not_measured. Add a should_trigger case or remove min_recall.",
     );
   }
   return warnings;

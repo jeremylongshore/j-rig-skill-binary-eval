@@ -28,6 +28,13 @@ export interface TriggerResult {
 
 /**
  * Trigger precision/recall metrics for a skill.
+ *
+ * `recall` is correct triggers over every should_trigger case that got a
+ * routing outcome, including those a sibling won. `precision` is correct
+ * triggers over every time the skill was selected. Either ratio is 1 by
+ * convention when its denominator is zero; read the counts to tell a measured
+ * 1 from an empty one (the trigger gate does, and reports the latter as not
+ * measured).
  */
 export interface TriggerMetrics {
   total_cases: number;
