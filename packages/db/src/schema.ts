@@ -1,6 +1,19 @@
 import { sqliteTable, text, integer, real, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /**
+ * Creation time for a new row: an ISO-8601 UTC instant supplied by the
+ * application, in the same form as `started_at`, `completed_at` and `sealed_at`.
+ *
+ * Do not replace this with `.default("(datetime('now'))")`. Drizzle sends a
+ * string default as the column value, so every row would store that literal
+ * text instead of a time. Rows written before this helper existed carry exactly
+ * that text; readers must treat an unparseable `created_at` as an unknown time.
+ */
+function creationTimestamp(): string {
+  return new Date().toISOString();
+}
+
+/**
  * Skill versions — tracks distinct versions of a skill.
  */
 export const skillVersions = sqliteTable("skill_versions", {
@@ -8,7 +21,7 @@ export const skillVersions = sqliteTable("skill_versions", {
   skill_name: text("skill_name").notNull(),
   version: text("version").notNull(),
   skill_md_hash: text("skill_md_hash").notNull(),
-  created_at: text("created_at").notNull().default("(datetime('now'))"),
+  created_at: text("created_at").notNull().$defaultFn(creationTimestamp),
 });
 
 /**
@@ -41,7 +54,7 @@ export const runs = sqliteTable("runs", {
   started_at: text("started_at"),
   completed_at: text("completed_at"),
   duration_ms: integer("duration_ms"),
-  created_at: text("created_at").notNull().default("(datetime('now'))"),
+  created_at: text("created_at").notNull().$defaultFn(creationTimestamp),
   error_message: text("error_message"),
 });
 
@@ -75,7 +88,7 @@ export const rawRuns = sqliteTable(
     completed_at: text("completed_at"),
     duration_ms: integer("duration_ms"),
     error_message: text("error_message"),
-    created_at: text("created_at").notNull().default("(datetime('now'))"),
+    created_at: text("created_at").notNull().$defaultFn(creationTimestamp),
     sealed_at: text("sealed_at"),
   },
   (table) => ({
@@ -103,7 +116,7 @@ export const rawRunArtifacts = sqliteTable(
     media_type: text("media_type"),
     size_bytes: integer("size_bytes").notNull(),
     sha256: text("sha256").notNull(),
-    created_at: text("created_at").notNull().default("(datetime('now'))"),
+    created_at: text("created_at").notNull().$defaultFn(creationTimestamp),
   },
   (table) => ({
     runPath: uniqueIndex("uq_raw_run_artifacts_path").on(table.run_id, table.relative_path),
@@ -134,7 +147,7 @@ export const grades = sqliteTable(
     score: real("score").notNull(),
     checks_json: text("checks_json").notNull(),
     metadata_json: text("metadata_json"),
-    created_at: text("created_at").notNull().default("(datetime('now'))"),
+    created_at: text("created_at").notNull().$defaultFn(creationTimestamp),
   },
   (table) => ({
     identity: uniqueIndex("uq_grades_identity").on(
@@ -191,7 +204,7 @@ export const artifacts = sqliteTable("artifacts", {
   relative_path: text("relative_path").notNull(),
   size_bytes: integer("size_bytes"),
   sha256: text("sha256"),
-  created_at: text("created_at").notNull().default("(datetime('now'))"),
+  created_at: text("created_at").notNull().$defaultFn(creationTimestamp),
 });
 
 /**

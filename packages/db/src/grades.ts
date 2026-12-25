@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import type { GradeEvaluation } from "@j-rig/core";
 import type { JRigDatabase } from "./database.js";
@@ -20,12 +20,16 @@ export function getGrade(database: JRigDatabase, gradeId: string) {
 }
 
 export function getGradesForRun(database: JRigDatabase, rawRunId: string) {
-  return database.db
-    .select()
-    .from(grades)
-    .where(eq(grades.raw_run_id, rawRunId))
-    .orderBy(desc(grades.created_at))
-    .all();
+  return (
+    database.db
+      .select()
+      .from(grades)
+      .where(eq(grades.raw_run_id, rawRunId))
+      // Newest first. Insertion order breaks ties and orders rows whose
+      // created_at predates real timestamps (they all hold the same text).
+      .orderBy(desc(grades.created_at), sql`${grades}.rowid DESC`)
+      .all()
+  );
 }
 
 export function getGradeByIdentity(

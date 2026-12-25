@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import type { RunnerResult } from "@j-rig/core";
 import type { JRigDatabase } from "./database.js";
@@ -200,7 +200,13 @@ export function getRawRunArtifacts(database: JRigDatabase, runId: string) {
 }
 
 export function getRecentRawRuns(database: JRigDatabase, limit = 20) {
-  return database.db.select().from(rawRuns).orderBy(desc(rawRuns.created_at)).limit(limit).all();
+  // Newest first; insertion order breaks ties (see getGradesForRun).
+  return database.db
+    .select()
+    .from(rawRuns)
+    .orderBy(desc(rawRuns.created_at), sql`${rawRuns}.rowid DESC`)
+    .limit(limit)
+    .all();
 }
 
 export function isRawRunSealed(status: RawRunStatus): boolean {

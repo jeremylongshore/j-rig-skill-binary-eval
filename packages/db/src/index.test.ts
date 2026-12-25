@@ -80,6 +80,27 @@ describe("run lifecycle", () => {
     expect(run?.status).toBe("pending");
   });
 
+  it("stamps skill versions, runs and artifacts with a real UTC creation time", () => {
+    const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+    const before = Date.now();
+    const versionId = getOrCreateSkillVersion(database, "stamped-skill", "1.0.0", "stamped");
+    const runId = createRun(database, versionId);
+    recordArtifact(database, runId, "transcript", "out.txt", "artifacts/out.txt");
+    const after = Date.now();
+
+    const stamps = [
+      getRun(database, runId)?.created_at,
+      getRecentRuns(database, { skillName: "stamped-skill" })[0].skill_versions.created_at,
+      getRunArtifacts(database, runId)[0].created_at,
+    ];
+    for (const stamp of stamps) {
+      expect(stamp).toMatch(iso);
+      const ms = new Date(stamp as string).getTime();
+      expect(ms).toBeGreaterThanOrEqual(before);
+      expect(ms).toBeLessThanOrEqual(after);
+    }
+  });
+
   it("transitions pending → running → completed", () => {
     const runId = createRun(database, svId);
     transitionRun(database, runId, "running");

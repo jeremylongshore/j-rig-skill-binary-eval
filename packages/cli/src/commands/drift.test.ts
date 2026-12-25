@@ -131,6 +131,97 @@ describe("drift registered command", () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
+  it("ages a run from the creation time the database records, with no test override", async () => {
+    const database = createDatabase(dbPath);
+    try {
+      createRun(database, getOrCreateSkillVersion(database, "demo", "1", "Skill demo"));
+    } finally {
+      database.close();
+    }
+    vi.setSystemTime(new Date(NOW.getTime() + 31 * 86_400_000));
+    await invoke(["--json"]);
+    expect(JSON.parse(output())).toEqual({
+      skill: "demo",
+      lastEval: NOW.toISOString(),
+      daysAgo: 31,
+      stale: true,
+      maxAge: 30,
+      status: "pending",
+    });
+  });
+
+  it("uses the completion time of a run whose creation time is unreadable", async () => {
+    const run = seed(0);
+    const completedAt = new Date(NOW.getTime() - 40 * 86_400_000).toISOString();
+    const database = createDatabase(dbPath);
+    try {
+      database.sqlite
+        .prepare("UPDATE runs SET created_at = ?, completed_at = ? WHERE id = ?")
+        .run("(datetime('now'))", completedAt, run.id);
+    } finally {
+      database.close();
+    }
+    await invoke(["--json"]);
+    expect(JSON.parse(output())).toEqual({
+      skill: "demo",
+      lastEval: completedAt,
+      daysAgo: 40,
+      stale: true,
+      maxAge: 30,
+      status: "pending",
+    });
+  });
+
+  it("reports stale, never current, when the last run has no readable timestamp", async () => {
+    const run = seed(0);
+    const database = createDatabase(dbPath);
+    try {
+      database.sqlite
+        .prepare("UPDATE runs SET created_at = ? WHERE id = ?")
+        .run("(datetime('now'))", run.id);
+    } finally {
+      database.close();
+    }
+    await invoke(["--json", "--max-age", "100000"]);
+    expect(JSON.parse(output())).toEqual({
+      skill: "demo",
+      lastEval: null,
+      daysAgo: null,
+      stale: true,
+      maxAge: 100000,
+      status: "pending",
+      ageUnknown: true,
+    });
+
+    vi.mocked(console.log).mockClear();
+    await invoke();
+    expect(output()).toContain("Last Eval: unknown (the last run has no readable timestamp)");
+    expect(output()).toContain("STALE");
+    expect(output()).toContain("Recommendation: Re-run evaluation");
+    expect(output()).not.toContain("CURRENT");
+  });
+
+  it("reads --max-age as a decimal number of days", async () => {
+    const run = seed(50);
+    await invoke(["--json", "--max-age", "45"]);
+    expect(JSON.parse(output())).toEqual({
+      skill: "demo",
+      lastEval: run.timestamp,
+      daysAgo: 50,
+      stale: true,
+      maxAge: 45,
+      status: "pending",
+    });
+  });
+
+  it.each(["abc", "4.5", "-1", "1e3", ""])("refuses the --max-age value %j", async (value) => {
+    seed(50);
+    await expect(invoke(["--json", "--max-age", value])).rejects.toThrow(
+      "--max-age must be a whole number of days",
+    );
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
   it("reports SQLite open failure without claiming a drift result", async () => {
     await invoke(["--json"], directory);
     expect(console.error).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Error: /));

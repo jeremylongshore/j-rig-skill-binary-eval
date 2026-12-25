@@ -322,7 +322,7 @@ function printRecentRuns(opts: { json?: boolean }, rows: ReturnType<typeof getRe
           `${sv.skill_name.padEnd(28)} ` +
           `${(r.model ?? "n/a").padEnd(9)} ` +
           `${r.status.padEnd(12)} ` +
-          `${r.created_at?.slice(0, 10) ?? ""}`,
+          `${Number.isNaN(new Date(r.created_at).getTime()) ? "unknown" : r.created_at.slice(0, 10)}`,
       );
     }
     if (rows.length === 0) {
