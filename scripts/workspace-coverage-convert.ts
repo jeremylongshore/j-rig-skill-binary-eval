@@ -124,8 +124,9 @@ export async function convertScript(
     if (!value || typeof value !== "object") return;
     const record = value as Record<string, unknown>;
     const end = record.end as { line?: number; column?: number } | undefined;
-    // ast-v8-to-istanbul 0.3.12 uses Infinity for the end-of-original-line
-    // sentinel when there is no later mapping (Locator.getLoc). Materialize
+    // ast-v8-to-istanbul uses Infinity for the end-of-original-line sentinel
+    // when there is no later mapping (Locator.getLoc). Observed in 0.3.12 and
+    // still in 1.1.1, on about 158,000 locations per full collection. Materialize
     // only this known in-memory sentinel, never JSON null or arbitrary NaN.
     if (end?.column === Infinity) {
       requireCondition(
